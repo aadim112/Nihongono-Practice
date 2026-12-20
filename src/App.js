@@ -10,10 +10,20 @@ import Kanji from './Components/Kanji';
 import GrammerSection from './Components/GrammerSection';
 import ListeningSection from './Components/ListeningSection';
 import NihongoNakaNi from './Components/NihongoNakaNi';
+import LoginGate from './Components/LoginGate';
 import db from './Components/firebase';
 import { onValue, ref } from 'firebase/database';
 
+const AUTH_STORAGE_KEY = 'nihongono_authenticated';
+
 function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    try {
+      return localStorage.getItem(AUTH_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [ConsistentDays, setConsistentDays] = useState({});
   const [user, setUser] = useState(0);
   const [selectedLevel, setSelectedLevel] = useState('N5');
@@ -24,6 +34,7 @@ function App() {
   const selectedUserName = users.find(u => u.id === user)?.name ?? String(user);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     const consistencyRef = ref(db, `${user}/Consistency`);
     const unsubscribe = onValue(
       consistencyRef,
@@ -40,9 +51,27 @@ function App() {
     );
 
     return () => unsubscribe();
-  }, [user]);
+  }, [user, isAuthenticated]);
+
+  const handleLoginSuccess = () => {
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, 'true');
+    } catch {}
+    setIsAuthenticated(true);
+  };
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {}
+    setIsAuthenticated(false);
+  };
 
   const [activeTab, setActiveTab] = useState(1); // 1: Vocab, 2: Grammar, 3: Listening
+
+  if (!isAuthenticated) {
+    return <LoginGate onSuccess={handleLoginSuccess} />;
+  }
 
   return (
     <div className="AppContainer">
@@ -84,6 +113,15 @@ function App() {
               <option value="N3">N3 Level</option>
             </select>
           </div>
+
+          <button
+            type="button"
+            className="LogoutBtn"
+            onClick={handleLogout}
+            title="Sign out"
+          >
+            Logout
+          </button>
         </div>
       </header>
 

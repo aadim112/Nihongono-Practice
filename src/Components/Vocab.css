@@ -737,3 +737,523 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   Search, Groups & Revision Source Selector
+   ========================================================================== */
+
+.LevelFilterChip {
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.LevelFilterChip:hover {
+  background-color: var(--bg-surface-secondary);
+  border-color: var(--border-strong);
+}
+
+.LevelFilterChip.active {
+  border-color: #111111;
+  background-color: #111111;
+  color: #ffffff;
+}
+
+.VocabToolbar {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.VocabSearchWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.VocabSearchIcon {
+  position: absolute;
+  left: 12px;
+  font-size: 13px;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.VocabSearchInput {
+  width: 100%;
+  height: 40px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface-secondary);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 0 36px 0 36px;
+  outline: none;
+  transition: all var(--transition-fast);
+}
+
+.VocabSearchInput:focus {
+  background-color: var(--bg-surface);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-glow);
+}
+
+.VocabSearchClear {
+  position: absolute;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: var(--bg-surface-tertiary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-fast);
+}
+
+.VocabSearchClear:hover {
+  background: var(--border-default);
+  color: var(--text-primary);
+}
+
+.VocabGroupsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.VocabGroupsLabel {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-right: 2px;
+}
+
+.GroupFilterChip {
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.GroupFilterChip:hover {
+  background-color: var(--bg-surface-secondary);
+  border-color: var(--border-strong);
+}
+
+.GroupFilterChip.active {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.GroupCreateChipBtn {
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--color-primary);
+  background-color: var(--color-primary-subtle, rgba(197, 5, 12, 0.06));
+  color: var(--color-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.GroupCreateChipBtn:hover {
+  background-color: var(--color-primary);
+  border-style: solid;
+  color: #ffffff;
+}
+
+.ActiveGroupBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-secondary);
+  border: 1px solid var(--border-default);
+}
+
+.ActiveGroupInfo {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.ActiveGroupInfo strong {
+  color: var(--text-primary);
+}
+
+.ActiveGroupActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ActiveGroupBtn {
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.ActiveGroupBtn:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-surface-tertiary);
+}
+
+.ActiveGroupBtn.danger {
+  color: #b91c1c;
+  border-color: rgba(185, 28, 28, 0.3);
+}
+
+.ActiveGroupBtn.danger:hover {
+  background-color: #fee2e2;
+  border-color: #b91c1c;
+}
+
+.WordCardRemoveFromGroup {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 2px;
+  transition: all var(--transition-fast);
+}
+
+.WordCardRemoveFromGroup:hover {
+  background-color: #fee2e2;
+  border-color: #b91c1c;
+  color: #b91c1c;
+}
+
+/* Group Modal */
+.GroupModalPanel {
+  width: min(580px, 100%);
+  max-height: 86vh;
+}
+
+.GroupModalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 18px;
+  overflow: hidden;
+  flex: 1;
+}
+
+.GroupModalField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.GroupModalLabel {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.GroupModalNameInput {
+  width: 100%;
+  flex: none;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  height: 40px;
+}
+
+.GroupModalControls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.GroupModalSearchWrap {
+  width: 100%;
+}
+
+.GroupModalFilterRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.GroupModalBulkActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.GroupBulkBtn {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.GroupBulkBtn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.GroupBulkBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.GroupModalSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.GroupModalSummaryHint {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.GroupModalList {
+  padding: 4px 2px;
+  flex: 1;
+  min-height: 180px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.GroupModalEmpty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.GroupModalItem {
+  width: 100%;
+  text-align: left;
+  gap: 12px;
+  font-family: inherit;
+}
+
+.GroupModalItemInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.GroupModalItemWordRow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.GroupModalItemWord {
+  font-family: var(--font-jp-body);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+
+.GroupModalItemKanji {
+  font-family: var(--font-jp-body);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.GroupModalItemMeaning {
+  font-size: 12.5px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.GroupModalCheck {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.GroupModalCheck.checked {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.GroupModalFooter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.GroupCancelBtn {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.GroupCancelBtn:hover:not(:disabled) {
+  background-color: var(--bg-surface-secondary);
+}
+
+.GroupSaveBtn {
+  margin-top: 0;
+  height: 44px;
+  flex: 1;
+}
+
+.GroupSaveBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Revision Source Selector Bar */
+.RevisionSourceBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  box-shadow: var(--shadow-xs);
+}
+
+.RevisionSourceLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.RevisionSourceLabel {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.RevisionSourceOptions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.RevisionSourceBtn {
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface-secondary);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.RevisionSourceBtn:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-surface);
+}
+
+.RevisionSourceBtn.active {
+  background-color: #111111;
+  border-color: #111111;
+  color: #ffffff;
+}
+
+.RevisionGroupSelect {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  max-width: 240px;
+}
+
+.RevisionGroupSelect:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary-glow);
+}
+
+.RevisionPoolBadge {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background-color: var(--bg-surface-secondary);
+  border: 1px solid var(--border-subtle);
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+}

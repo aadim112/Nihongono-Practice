@@ -23,6 +23,23 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
     const [revisionMode, setRevisionMode] = useState('jp_to_en'); // 'jp_to_en' | 'en_to_jp'
     const [isQuestionLoading, setIsQuestionLoading] = useState(false);
     const [listLevelFilter, setListLevelFilter] = useState('ALL'); // 'ALL' | 'N5' | 'N4' | 'N3'
+    const [vocabSearchQuery, setVocabSearchQuery] = useState('');
+    const [vocabGroups, setVocabGroups] = useState([]); // [{ id, name, wordKeys: string[], createdAt }]
+    const [selectedGroupFilter, setSelectedGroupFilter] = useState('ALL'); // 'ALL' | groupId
+
+    // Group modal state (used for both creating and editing a group)
+    const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
+    const [editingGroupId, setEditingGroupId] = useState(null); // null = create new
+    const [groupNameInput, setGroupNameInput] = useState('');
+    const [groupSelectedKeys, setGroupSelectedKeys] = useState([]);
+    const [groupModalSearch, setGroupModalSearch] = useState('');
+    const [groupModalLevelFilter, setGroupModalLevelFilter] = useState('ALL');
+    const [isSavingGroup, setIsSavingGroup] = useState(false);
+
+    // Revision source state
+    const [revisionSourceType, setRevisionSourceType] = useState('ALL'); // 'ALL' | 'N5' | 'N4' | 'GROUP'
+    const [revisionGroupId, setRevisionGroupId] = useState('');
+
     const revisionSessionRef = useRef({ sig: '', remainingIds: [], asked: new Set() });
     const revisionAutoStartedRef = useRef(false);
     const revisionPickInFlightRef = useRef(false);
@@ -43,6 +60,11 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
         setRevisionLocked(false);
         setCorrectCount(0);
         setWrongAnswers([]);
+        setSelectedGroupFilter('ALL');
+        setRevisionSourceType('ALL');
+        setRevisionGroupId('');
+        setVocabSearchQuery('');
+        setIsGroupModalOpen(false);
         revisionSessionRef.current = { sig: '', remainingIds: [], asked: new Set() };
         revisionAutoStartedRef.current = false;
         revisionPickInFlightRef.current = false;
@@ -65,6 +87,28 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                     [user]: Number((!Array.isArray(data) && data.revisionMaxScore) ?? 0)
                 }));
 
+                const rawGroups = (!Array.isArray(data) && data.groups) ? data.groups : null;
+                if (rawGroups && typeof rawGroups === 'object') {
+                    const parsedGroups = Object.entries(rawGroups)
+                        .filter(([, g]) => g && typeof g === 'object' && g.name)
+                        .map(([key, g]) => {
+                            const rawKeys = g.wordKeys;
+                            const wordKeys = Array.isArray(rawKeys)
+                                ? rawKeys.filter(Boolean)
+                                : (rawKeys && typeof rawKeys === 'object' ? Object.values(rawKeys).filter(Boolean) : []);
+                            return {
+                                id: g.id || key,
+                                name: String(g.name),
+                                wordKeys,
+                                createdAt: Number(g.createdAt || 0)
+                            };
+                        })
+                        .sort((a, b) => a.createdAt - b.createdAt);
+                    setVocabGroups(parsedGroups);
+                } else {
+                    setVocabGroups([]);
+                }
+
                 if (!vocabCleanupRef.current && uniqueWords.length < wordList.length) {
                     vocabCleanupRef.current = true;
                     update(vocabRef, {
@@ -78,6 +122,7 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
             } else {
                 setUploadedWords([]);
                 setWordCount(0);
+                setVocabGroups([]);
                 setMaxScoresByUser(prev => ({ ...prev, [user]: 0 }));
             }
         });
@@ -184,20 +229,234 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
         return Array.from(byKey.values());
     };
 
-    const validRevisionPool = useMemo(() => {
+    const allSavedWordsWithIds = useMemo(() => {
         return (uploadedWord || [])
             .map((w, idx) => ({ ...w, id: vocabIdentityKey(w) || String(idx) }))
             .filter(w => w.word && w.meaning);
     }, [uploadedWord]);
 
+    const activeListGroup = useMemo(() => {
+        if (selectedGroupFilter === 'ALL') return null;
+        return vocabGroups.find(g => g.id === selectedGroupFilter) || null;
+    }, [vocabGroups, selectedGroupFilter]);
+
+    const activeRevisionGroup = useMemo(() => {
+        if (revisionSourceType !== 'GROUP') return null;
+        return vocabGroups.find(g => g.id === revisionGroupId) || null;
+    }, [vocabGroups, revisionSourceType, revisionGroupId]);
+
+    // If the currently selected group is deleted, fall back cleanly
+    useEffect(() => {
+        if (selectedGroupFilter !== 'ALL' && !vocabGroups.some(g => g.id === selectedGroupFilter)) {
+            setSelectedGroupFilter('ALL');
+        }
+    }, [vocabGroups, selectedGroupFilter]);
+
+    useEffect(() => {
+        if (revisionSourceType === 'GROUP' && revisionGroupId && !vocabGroups.some(g => g.id === revisionGroupId)) {
+            setRevisionGroupId(vocabGroups[0]?.id || '');
+        }
+    }, [vocabGroups, revisionSourceType, revisionGroupId]);
+
+    const getGroupWordCount = (group) => {
+        if (!group || !Array.isArray(group.wordKeys)) return 0;
+        const keySet = new Set(group.wordKeys);
+        return allSavedWordsWithIds.filter(w => keySet.has(w.id)).length;
+    };
+
+    const validRevisionPool = useMemo(() => {
+        if (revisionSourceType === 'N5' || revisionSourceType === 'N4') {
+            return allSavedWordsWithIds.filter(w => {
+                const itemLvl = (w.level || selectedLevel || 'N5').toUpperCase();
+                return itemLvl === revisionSourceType;
+            });
+        }
+        if (revisionSourceType === 'GROUP') {
+            if (!activeRevisionGroup) return [];
+            const keySet = new Set(activeRevisionGroup.wordKeys || []);
+            return allSavedWordsWithIds.filter(w => keySet.has(w.id));
+        }
+        return allSavedWordsWithIds;
+    }, [allSavedWordsWithIds, revisionSourceType, activeRevisionGroup, selectedLevel]);
+
+    const revisionSourceKey = revisionSourceType === 'GROUP'
+        ? `GROUP:${revisionGroupId}`
+        : revisionSourceType;
+
+    const revisionPoolConfidence = useMemo(() => {
+        if (!validRevisionPool || validRevisionPool.length === 0) return 0;
+        const totalConf = validRevisionPool.reduce((sum, w) => sum + getWordConfidence(w), 0);
+        return Math.round(totalConf / validRevisionPool.length);
+    }, [validRevisionPool]);
+
     const filteredWords = useMemo(() => {
         if (!uploadedWord) return [];
-        if (listLevelFilter === 'ALL') return uploadedWord;
+        const query = vocabSearchQuery.trim().toLowerCase();
+        const groupKeySet = activeListGroup ? new Set(activeListGroup.wordKeys || []) : null;
+
         return uploadedWord.filter(w => {
-            const itemLvl = (w.level || selectedLevel || 'N5').toUpperCase();
-            return itemLvl === listLevelFilter.toUpperCase();
+            if (groupKeySet && !groupKeySet.has(vocabIdentityKey(w))) {
+                return false;
+            }
+            if (listLevelFilter !== 'ALL') {
+                const itemLvl = (w.level || selectedLevel || 'N5').toUpperCase();
+                if (itemLvl !== listLevelFilter.toUpperCase()) return false;
+            }
+            if (query) {
+                const wordStr = String(w.word || '').toLowerCase();
+                const kanjiStr = String(w.kanji || '').toLowerCase();
+                const meaningStr = String(w.meaning || '').toLowerCase();
+                if (!wordStr.includes(query) && !kanjiStr.includes(query) && !meaningStr.includes(query)) {
+                    return false;
+                }
+            }
+            return true;
         });
-    }, [uploadedWord, listLevelFilter, selectedLevel]);
+    }, [uploadedWord, listLevelFilter, selectedLevel, vocabSearchQuery, activeListGroup]);
+
+    const modalFilteredWords = useMemo(() => {
+        const q = groupModalSearch.trim().toLowerCase();
+        return allSavedWordsWithIds.filter(w => {
+            if (groupModalLevelFilter !== 'ALL') {
+                const itemLvl = (w.level || selectedLevel || 'N5').toUpperCase();
+                if (itemLvl !== groupModalLevelFilter.toUpperCase()) return false;
+            }
+            if (q) {
+                const wordStr = String(w.word || '').toLowerCase();
+                const kanjiStr = String(w.kanji || '').toLowerCase();
+                const meaningStr = String(w.meaning || '').toLowerCase();
+                if (!wordStr.includes(q) && !kanjiStr.includes(q) && !meaningStr.includes(q)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+    }, [allSavedWordsWithIds, groupModalSearch, groupModalLevelFilter, selectedLevel]);
+
+    const openCreateGroupModal = () => {
+        setEditingGroupId(null);
+        setGroupNameInput('');
+        setGroupSelectedKeys([]);
+        setGroupModalSearch('');
+        setGroupModalLevelFilter('ALL');
+        setIsGroupModalOpen(true);
+    };
+
+    const openEditGroupModal = (group) => {
+        if (!group) return;
+        setEditingGroupId(group.id);
+        setGroupNameInput(group.name || '');
+        setGroupSelectedKeys(Array.isArray(group.wordKeys) ? [...group.wordKeys] : []);
+        setGroupModalSearch('');
+        setGroupModalLevelFilter('ALL');
+        setIsGroupModalOpen(true);
+    };
+
+    const closeGroupModal = () => {
+        setIsGroupModalOpen(false);
+        setEditingGroupId(null);
+        setGroupNameInput('');
+        setGroupSelectedKeys([]);
+        setGroupModalSearch('');
+        setGroupModalLevelFilter('ALL');
+    };
+
+    const toggleGroupModalWord = (wordKey) => {
+        setGroupSelectedKeys(prev => (
+            prev.includes(wordKey)
+                ? prev.filter(k => k !== wordKey)
+                : [...prev, wordKey]
+        ));
+    };
+
+    const handleSelectAllFilteredInModal = () => {
+        const filteredKeys = modalFilteredWords.map(w => w.id);
+        setGroupSelectedKeys(prev => Array.from(new Set([...prev, ...filteredKeys])));
+    };
+
+    const handleClearFilteredInModal = () => {
+        const filteredKeySet = new Set(modalFilteredWords.map(w => w.id));
+        setGroupSelectedKeys(prev => prev.filter(k => !filteredKeySet.has(k)));
+    };
+
+    const handleSaveGroup = async () => {
+        const trimmedName = groupNameInput.trim();
+        if (!trimmedName) {
+            alert('Please enter a group name.');
+            return;
+        }
+        if (user === undefined || user === null || user === '') return;
+
+        setIsSavingGroup(true);
+        try {
+            const uniqueKeys = Array.from(new Set(groupSelectedKeys.filter(Boolean)));
+            const existingGroup = editingGroupId
+                ? vocabGroups.find(g => g.id === editingGroupId)
+                : null;
+            const groupId = existingGroup
+                ? existingGroup.id
+                : `grp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+            const groupPayload = {
+                id: groupId,
+                name: trimmedName,
+                wordKeys: uniqueKeys,
+                createdAt: existingGroup?.createdAt || Date.now()
+            };
+
+            await set(ref(db, `${user}/vocab/groups/${groupId}`), groupPayload);
+            setSelectedGroupFilter(groupId);
+            closeGroupModal();
+        } catch (err) {
+            console.error('Failed to save group:', err);
+            alert('Could not save the group. Please try again.');
+        } finally {
+            setIsSavingGroup(false);
+        }
+    };
+
+    const handleDeleteGroup = async (group) => {
+        if (!group) return;
+        const confirmed = window.confirm(`Delete group "${group.name}"? Your saved vocab words will not be deleted.`);
+        if (!confirmed) return;
+
+        try {
+            await remove(ref(db, `${user}/vocab/groups/${group.id}`));
+            if (selectedGroupFilter === group.id) {
+                setSelectedGroupFilter('ALL');
+            }
+        } catch (err) {
+            console.error('Failed to delete group:', err);
+            alert('Could not delete the group. Please try again.');
+        }
+    };
+
+    const handleRemoveWordFromGroup = async (group, wordKey) => {
+        if (!group || !wordKey) return;
+        const nextKeys = (group.wordKeys || []).filter(k => k !== wordKey);
+        try {
+            await update(ref(db, `${user}/vocab/groups/${group.id}`), {
+                wordKeys: nextKeys
+            });
+        } catch (err) {
+            console.error('Failed to remove word from group:', err);
+        }
+    };
+
+    const handleRevisionSourceChange = (sourceType, groupId = '') => {
+        setRevisionSourceType(sourceType);
+        if (sourceType === 'GROUP') {
+            setRevisionGroupId(groupId || revisionGroupId || vocabGroups[0]?.id || '');
+        }
+        setRevisionQuestion(null);
+        setRevisionLocked(false);
+        setWrongAnswers([]);
+        setCorrectCount(0);
+        revisionSessionRef.current = { sig: '', remainingIds: [], asked: new Set() };
+        revisionAutoStartedRef.current = false;
+        revisionPickInFlightRef.current = false;
+        revisionQuestionRef.current = null;
+    };
 
     revisionPoolRef.current = validRevisionPool;
     revisionQuestionRef.current = revisionQuestion;
@@ -410,12 +669,20 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
             revisionPickInFlightRef.current = false;
             return;
         }
-        if (validRevisionPool.length === 0) return;
-        if (revisionAutoStartedRef.current) return;
+        if (validRevisionPool.length < 4) {
+            setRevisionQuestion(null);
+            revisionQuestionRef.current = null;
+            revisionAutoStartedRef.current = false;
+            return;
+        }
+        if (revisionAutoStartedRef.current && revisionSessionRef.current.sourceKey === revisionSourceKey) {
+            return;
+        }
         revisionAutoStartedRef.current = true;
         initRevisionSessionIfNeeded(true);
+        revisionSessionRef.current.sourceKey = revisionSourceKey;
         startNextRevisionQuestion();
-    }, [isRevisionMode, validRevisionPool.length]);
+    }, [isRevisionMode, revisionSourceKey, validRevisionPool.length]);
 
 
     const normalize = (str) => str.trim().normalize("NFKC");
@@ -1069,6 +1336,158 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                     </div>
                 )}
 
+                {/* Create / Edit Group Modal */}
+                {isGroupModalOpen && (
+                    <div className="WordPickerOverlay" onClick={(e) => { if (e.target === e.currentTarget) closeGroupModal(); }}>
+                        <div className="WordPickerPanel GroupModalPanel">
+                            <div className="WordPickerHeader">
+                                <span className="WordPickerTitle">
+                                    {editingGroupId ? 'Manage Group' : 'Create New Vocab Group'}
+                                </span>
+                                <button
+                                    type="button"
+                                    className="WordPickerClose"
+                                    onClick={closeGroupModal}
+                                    aria-label="Close group dialog"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+
+                            <div className="GroupModalBody">
+                                <div className="GroupModalField">
+                                    <label className="GroupModalLabel" htmlFor="vocab-group-name-input">Group Name</label>
+                                    <input
+                                        id="vocab-group-name-input"
+                                        type="text"
+                                        className="VocabInputField GroupModalNameInput"
+                                        placeholder="e.g. Food & Dining, Travel Verbs, Exam Prep..."
+                                        value={groupNameInput}
+                                        onChange={(e) => setGroupNameInput(e.target.value)}
+                                        maxLength={60}
+                                    />
+                                </div>
+
+                                <div className="GroupModalControls">
+                                    <div className="VocabSearchWrap GroupModalSearchWrap">
+                                        <span className="VocabSearchIcon">🔍</span>
+                                        <input
+                                            type="text"
+                                            className="VocabSearchInput"
+                                            placeholder="Search saved vocab (kana, kanji, meaning)..."
+                                            value={groupModalSearch}
+                                            onChange={(e) => setGroupModalSearch(e.target.value)}
+                                        />
+                                        {groupModalSearch && (
+                                            <button
+                                                type="button"
+                                                className="VocabSearchClear"
+                                                onClick={() => setGroupModalSearch('')}
+                                                aria-label="Clear search"
+                                            >
+                                                ✕
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div className="GroupModalFilterRow">
+                                        <div className="LevelFilterBar" style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                                            {['ALL', 'N5', 'N4', 'N3'].map(lvl => (
+                                                <button
+                                                    key={lvl}
+                                                    type="button"
+                                                    className={`LevelFilterChip ${groupModalLevelFilter === lvl ? 'active' : ''}`}
+                                                    onClick={() => setGroupModalLevelFilter(lvl)}
+                                                >
+                                                    {lvl}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div className="GroupModalBulkActions">
+                                            <button
+                                                type="button"
+                                                className="GroupBulkBtn"
+                                                onClick={handleSelectAllFilteredInModal}
+                                                disabled={modalFilteredWords.length === 0}
+                                            >
+                                                Select shown
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="GroupBulkBtn"
+                                                onClick={handleClearFilteredInModal}
+                                                disabled={modalFilteredWords.length === 0}
+                                            >
+                                                Clear shown
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="GroupModalSummary">
+                                    <span><strong>{groupSelectedKeys.length}</strong> word{groupSelectedKeys.length === 1 ? '' : 's'} selected</span>
+                                    <span className="GroupModalSummaryHint">Showing {modalFilteredWords.length} of {allSavedWordsWithIds.length} saved</span>
+                                </div>
+
+                                <div className="WordPickerList GroupModalList">
+                                    {allSavedWordsWithIds.length === 0 ? (
+                                        <div className="GroupModalEmpty">
+                                            No saved vocab words yet. You can still create this group now and add words later!
+                                        </div>
+                                    ) : modalFilteredWords.length === 0 ? (
+                                        <div className="GroupModalEmpty">
+                                            No saved words match your search or level filter.
+                                        </div>
+                                    ) : (
+                                        modalFilteredWords.map((w) => {
+                                            const isSelected = groupSelectedKeys.includes(w.id);
+                                            return (
+                                                <button
+                                                    key={w.id}
+                                                    type="button"
+                                                    className={`WordPickerItem GroupModalItem ${isSelected ? 'selected' : ''}`}
+                                                    onClick={() => toggleGroupModalWord(w.id)}
+                                                >
+                                                    <div className="GroupModalItemInfo">
+                                                        <div className="GroupModalItemWordRow">
+                                                            <span className="GroupModalItemWord">{w.word}</span>
+                                                            {w.kanji && <span className="GroupModalItemKanji">({w.kanji})</span>}
+                                                            <span className="WordCardLevelBadge">{w.level || selectedLevel || 'N5'}</span>
+                                                        </div>
+                                                        <div className="GroupModalItemMeaning">{w.meaning}</div>
+                                                    </div>
+                                                    <span className={`GroupModalCheck ${isSelected ? 'checked' : ''}`}>
+                                                        {isSelected ? '✓' : ''}
+                                                    </span>
+                                                </button>
+                                            );
+                                        })
+                                    )}
+                                </div>
+
+                                <div className="GroupModalFooter">
+                                    <button
+                                        type="button"
+                                        className="GroupCancelBtn"
+                                        onClick={closeGroupModal}
+                                        disabled={isSavingGroup}
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="WordPickerDone GroupSaveBtn"
+                                        onClick={handleSaveGroup}
+                                        disabled={isSavingGroup || !groupNameInput.trim()}
+                                    >
+                                        {isSavingGroup ? 'Saving...' : (editingGroupId ? 'Save Changes' : 'Create Group')}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 <div className='VocabInputCard'>
                     <h3 className='VocabInputCardTitle'>Add New Japanese Word</h3>
                     
@@ -1151,27 +1570,20 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                         <div className="SectionCardHeader" style={{ justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: '12px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                 <span className="SectionCardIcon">📚</span>
-                                <h3>{filteredWords.length} Words Learned {listLevelFilter !== 'ALL' && `(${listLevelFilter})`}</h3>
+                                <h3>
+                                    {filteredWords.length} Words {activeListGroup ? `in "${activeListGroup.name}"` : 'Learned'}
+                                    {listLevelFilter !== 'ALL' && ` (${listLevelFilter})`}
+                                </h3>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                                 <div className="LevelFilterBar" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#555', marginRight: '4px' }}>Filter:</span>
+                                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#555', marginRight: '4px' }}>Level:</span>
                                     {['ALL', 'N5', 'N4', 'N3'].map(lvl => (
                                         <button
                                             key={lvl}
+                                            type="button"
                                             className={`LevelFilterChip ${listLevelFilter === lvl ? 'active' : ''}`}
                                             onClick={() => setListLevelFilter(lvl)}
-                                            style={{
-                                                padding: '4px 10px',
-                                                borderRadius: '14px',
-                                                border: listLevelFilter === lvl ? '1.5px solid #111111' : '1px solid #d1d5db',
-                                                backgroundColor: listLevelFilter === lvl ? '#111111' : '#ffffff',
-                                                color: listLevelFilter === lvl ? '#ffffff' : '#333333',
-                                                fontWeight: 700,
-                                                fontSize: '12px',
-                                                cursor: 'pointer',
-                                                transition: 'all 0.2s ease'
-                                            }}
                                         >
                                             {lvl}
                                         </button>
@@ -1183,9 +1595,89 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                             </div>
                         </div>
 
+                        {/* Search + Groups Toolbar */}
+                        <div className="VocabToolbar">
+                            <div className="VocabSearchWrap">
+                                <span className="VocabSearchIcon">🔍</span>
+                                <input
+                                    type="text"
+                                    className="VocabSearchInput"
+                                    placeholder="Search your vocab by hiragana, kanji, or meaning..."
+                                    value={vocabSearchQuery}
+                                    onChange={(e) => setVocabSearchQuery(e.target.value)}
+                                />
+                                {vocabSearchQuery && (
+                                    <button
+                                        type="button"
+                                        className="VocabSearchClear"
+                                        onClick={() => setVocabSearchQuery('')}
+                                        aria-label="Clear vocab search"
+                                    >
+                                        ✕
+                                    </button>
+                                )}
+                            </div>
+
+                            <div className="VocabGroupsRow">
+                                <span className="VocabGroupsLabel">Groups:</span>
+                                <button
+                                    type="button"
+                                    className={`GroupFilterChip ${selectedGroupFilter === 'ALL' ? 'active' : ''}`}
+                                    onClick={() => setSelectedGroupFilter('ALL')}
+                                >
+                                    All Saved ({allSavedWordsWithIds.length})
+                                </button>
+                                {vocabGroups.map(group => (
+                                    <button
+                                        key={group.id}
+                                        type="button"
+                                        className={`GroupFilterChip ${selectedGroupFilter === group.id ? 'active' : ''}`}
+                                        onClick={() => setSelectedGroupFilter(group.id)}
+                                    >
+                                        {group.name} ({getGroupWordCount(group)})
+                                    </button>
+                                ))}
+                                <button
+                                    type="button"
+                                    className="GroupCreateChipBtn"
+                                    onClick={openCreateGroupModal}
+                                >
+                                    + New Group
+                                </button>
+                            </div>
+
+                            {activeListGroup && (
+                                <div className="ActiveGroupBar">
+                                    <span className="ActiveGroupInfo">
+                                        Viewing group <strong>{activeListGroup.name}</strong> ({getGroupWordCount(activeListGroup)} words)
+                                    </span>
+                                    <div className="ActiveGroupActions">
+                                        <button
+                                            type="button"
+                                            className="ActiveGroupBtn"
+                                            onClick={() => openEditGroupModal(activeListGroup)}
+                                        >
+                                            ✎ Manage Words / Rename
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="ActiveGroupBtn danger"
+                                            onClick={() => handleDeleteGroup(activeListGroup)}
+                                        >
+                                            Delete Group
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
                         {filteredWords.length === 0 ? (
                             <div style={{ padding: '30px', textAlign: 'center', color: '#666', fontSize: '14px' }}>
-                                No {listLevelFilter} vocabulary words found in your account.
+                                {vocabSearchQuery.trim()
+                                    ? `No vocabulary words match "${vocabSearchQuery.trim()}".`
+                                    : activeListGroup
+                                        ? `No words in "${activeListGroup.name}" yet. Click "Manage Words / Rename" to add saved vocab.`
+                                        : `No ${listLevelFilter === 'ALL' ? '' : `${listLevelFilter} `}vocabulary words found in your account.`}
                             </div>
                         ) : (
                             <ul className="WordsGridList">
@@ -1193,6 +1685,7 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                                     .sort((a, b) => getWordConfidence(a) - getWordConfidence(b))
                                     .map((w, index) => {
                                     const itemConfidence = getWordConfidence(w);
+                                    const wordKey = vocabIdentityKey(w);
                                     return (
                                         <li key={`${w.word}-${w.kanji}-${index}`} className="WordCardItem">
                                             <div className="WordCardConfidenceBar" style={{ width: `${itemConfidence}%` }} />
@@ -1204,26 +1697,40 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                                                 <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                                                     <span className="WordCardLevelBadge">{w.level || selectedLevel || 'N5'}</span>
                                                     <span className="WordCardConfidenceTag">{itemConfidence}%</span>
+                                                    {activeListGroup && (
+                                                        <button
+                                                            type="button"
+                                                            className="WordCardRemoveFromGroup"
+                                                            title={`Remove from ${activeListGroup.name}`}
+                                                            onClick={() => handleRemoveWordFromGroup(activeListGroup, wordKey)}
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    )}
                                                 </div>
                                             </div>
                                             <div className="WordCardMeaning">{w.meaning}</div>
                                         </li>
                                     );
                                 })}
-                                <li className="WordCardItem">
-                                    <div className="WordCardConfidenceBar" style={{ width: '100%' }} />
-                                    <div className="WordCardJapanese">
-                                        <span className="WordCardMain">ようこそ</span>
-                                    </div>
-                                    <div className="WordCardMeaning">Welcome</div>
-                                </li>
-                                <li className="WordCardItem">
-                                    <div className="WordCardConfidenceBar" style={{ width: '100%' }} />
-                                    <div className="WordCardJapanese">
-                                        <span className="WordCardMain">ありがとうございます</span>
-                                    </div>
-                                    <div className="WordCardMeaning">Thank you very much</div>
-                                </li>
+                                {!activeListGroup && !vocabSearchQuery.trim() && listLevelFilter === 'ALL' && (
+                                    <>
+                                        <li className="WordCardItem">
+                                            <div className="WordCardConfidenceBar" style={{ width: '100%' }} />
+                                            <div className="WordCardJapanese">
+                                                <span className="WordCardMain">ようこそ</span>
+                                            </div>
+                                            <div className="WordCardMeaning">Welcome</div>
+                                        </li>
+                                        <li className="WordCardItem">
+                                            <div className="WordCardConfidenceBar" style={{ width: '100%' }} />
+                                            <div className="WordCardJapanese">
+                                                <span className="WordCardMain">ありがとうございます</span>
+                                            </div>
+                                            <div className="WordCardMeaning">Thank you very much</div>
+                                        </li>
+                                    </>
+                                )}
                             </ul>
                         )}
                     </div>
@@ -1232,11 +1739,62 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                 {isRevisionMode && (
                     <div className="RevisionLayout">
                         <div className="RevisionMain">
+                            {/* Revision Source Selector */}
+                            <div className="RevisionSourceBar">
+                                <div className="RevisionSourceLeft">
+                                    <span className="RevisionSourceLabel">Revise from:</span>
+                                    <div className="RevisionSourceOptions">
+                                        {[
+                                            { id: 'ALL', label: 'All' },
+                                            { id: 'N5', label: 'N5' },
+                                            { id: 'N4', label: 'N4' },
+                                            { id: 'GROUP', label: 'Groups' }
+                                        ].map(opt => (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                className={`RevisionSourceBtn ${revisionSourceType === opt.id ? 'active' : ''}`}
+                                                onClick={() => handleRevisionSourceChange(opt.id)}
+                                            >
+                                                {opt.label}
+                                            </button>
+                                        ))}
+                                    </div>
+
+                                    {revisionSourceType === 'GROUP' && (
+                                        vocabGroups.length > 0 ? (
+                                            <select
+                                                className="RevisionGroupSelect"
+                                                value={revisionGroupId}
+                                                onChange={(e) => handleRevisionSourceChange('GROUP', e.target.value)}
+                                            >
+                                                {vocabGroups.map(g => (
+                                                    <option key={g.id} value={g.id}>
+                                                        {g.name} ({getGroupWordCount(g)} words)
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                className="GroupCreateChipBtn"
+                                                onClick={openCreateGroupModal}
+                                            >
+                                                + Create a Group
+                                            </button>
+                                        )
+                                    )}
+                                </div>
+                                <span className="RevisionPoolBadge">
+                                    {validRevisionPool.length} word{validRevisionPool.length === 1 ? '' : 's'} in pool
+                                </span>
+                            </div>
+
                             <div className="RevisionHeader">
                                 <div className="RevisionScore">
                                     Correct: <span className="RevisionScoreNumber">{correctCount}</span>
                                     <span style={{ marginLeft: '12px' }}>
-                                        Confidence: <span className="RevisionScoreNumber">{overallConfidence}%</span>
+                                        Confidence: <span className="RevisionScoreNumber">{revisionPoolConfidence}%</span>
                                     </span>
                                     <span style={{ marginLeft: '12px' }}>
                                         {users.length > 0 ? (
@@ -1261,7 +1819,7 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                                 <button
                                     className="RevisionFlip"
                                     onClick={flipRevisionMode}
-                                    disabled={revisionLocked || validRevisionPool.length === 0}
+                                    disabled={revisionLocked || validRevisionPool.length < 4}
                                     title="Flip question/answer direction"
                                 >
                                     Flip
@@ -1272,16 +1830,46 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                                         if (revisionLocked) return;
                                         startNextRevisionQuestion();
                                     }}
-                                    disabled={revisionLocked}
+                                    disabled={revisionLocked || validRevisionPool.length < 4}
                                 >
                                     Skip
                                 </button>
                                 </div>
                             </div>
 
-                            {uploadedWord.filter(w => w && w.word && w.kanji && w.meaning).length < 6 ? (
+                            {revisionSourceType === 'GROUP' && vocabGroups.length === 0 ? (
                                 <div className="RevisionCard">
-                                    Add at least 6 saved words to start revision.
+                                    <div style={{ textAlign: 'center', color: '#444' }}>
+                                        No vocab groups yet. Create a group and add saved words to revise from it.
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="RevisionNext"
+                                        style={{ margin: '0 auto', display: 'block' }}
+                                        onClick={openCreateGroupModal}
+                                    >
+                                        + Create Group
+                                    </button>
+                                </div>
+                            ) : validRevisionPool.length < 4 ? (
+                                <div className="RevisionCard">
+                                    <div style={{ textAlign: 'center', color: '#444' }}>
+                                        {revisionSourceType === 'GROUP' && activeRevisionGroup
+                                            ? `Group "${activeRevisionGroup.name}" has ${validRevisionPool.length} word${validRevisionPool.length === 1 ? '' : 's'}. Add at least 4 words to start revision.`
+                                            : revisionSourceType === 'ALL'
+                                                ? `You have ${validRevisionPool.length} saved word${validRevisionPool.length === 1 ? '' : 's'}. Add at least 4 saved words to start revision.`
+                                                : `${revisionSourceType} has ${validRevisionPool.length} saved word${validRevisionPool.length === 1 ? '' : 's'}. Add at least 4 ${revisionSourceType} words to start revision.`}
+                                    </div>
+                                    {revisionSourceType === 'GROUP' && activeRevisionGroup && (
+                                        <button
+                                            type="button"
+                                            className="RevisionNext"
+                                            style={{ margin: '0 auto', display: 'block' }}
+                                            onClick={() => openEditGroupModal(activeRevisionGroup)}
+                                        >
+                                            ✎ Manage Words in "{activeRevisionGroup.name}"
+                                        </button>
+                                    )}
                                 </div>
 
                             ) : isQuestionLoading ? (
