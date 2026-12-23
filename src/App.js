@@ -4,11 +4,10 @@ import ConsistencyGraph from './Components/ConsistencyGraph';
 import banner1 from './Assets/banner1.jpg';
 import banner2 from './Assets/banner2.jpg';
 import banner3 from './Assets/banner3.jpg';
-import listeningBanner from './Assets/listening.png';
 import VocabSection from './Components/Vocab';
 import Kanji from './Components/Kanji';
 import GrammerSection from './Components/GrammerSection';
-import ListeningSection from './Components/ListeningSection';
+import ExamSection from './Components/ExamSection';
 import NihongoNakaNi from './Components/NihongoNakaNi';
 import LoginGate from './Components/LoginGate';
 import db from './Components/firebase';
@@ -169,19 +168,6 @@ function App() {
           </button>
 
           <button
-            className={`NavTabBtn ${activeTab === 3 ? 'active' : ''}`}
-            onClick={() => setActiveTab(3)}
-          >
-            <div className="NavBtnImageWrap">
-              <img alt="Listening" src={listeningBanner} />
-            </div>
-            <div className="NavBtnLabel">
-              <span className="NavBtnMain">Listening</span>
-              <span className="NavBtnSub">聴解</span>
-            </div>
-          </button>
-
-          <button
             className={`NavTabBtn ${activeTab === 4 ? 'active' : ''}`}
             onClick={() => setActiveTab(4)}
           >
@@ -189,8 +175,21 @@ function App() {
               ✍️
             </div>
             <div className="NavBtnLabel">
-              <span className="NavBtnMain">Translate</span>
-              <span className="NavBtnSub">日本語の中に</span>
+              <span className="NavBtnMain">日本語で</span>
+              <span className="NavBtnSub">翻訳練習</span>
+            </div>
+          </button>
+
+          <button
+            className={`NavTabBtn ${activeTab === 3 ? 'active' : ''}`}
+            onClick={() => setActiveTab(3)}
+          >
+            <div className="NavBtnImageWrap" style={{ background: '#c5050c', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19 }}>
+              📝
+            </div>
+            <div className="NavBtnLabel">
+              <span className="NavBtnMain">試験</span>
+              <span className="NavBtnSub">N4 Quiz</span>
             </div>
           </button>
 
@@ -226,10 +225,9 @@ function App() {
               />
             )}
             {activeTab === 3 && (
-              <ListeningSection
-                key={`${user}-${selectedLevel}`}
+              <ExamSection
+                key={`${user}-exam`}
                 user={user}
-                selectedLevel={selectedLevel}
               />
             )}
             {activeTab === 4 && (
@@ -277,19 +275,19 @@ function App() {
         </button>
 
         <button
-          className={`BottomNavTab ${activeTab === 3 ? 'active' : ''}`}
-          onClick={() => setActiveTab(3)}
-        >
-          <span className="BottomNavIcon">🎧</span>
-          <span className="BottomNavText">Listening</span>
-        </button>
-
-        <button
           className={`BottomNavTab ${activeTab === 4 ? 'active' : ''}`}
           onClick={() => setActiveTab(4)}
         >
           <span className="BottomNavIcon">✍️</span>
-          <span className="BottomNavText">Translate</span>
+          <span className="BottomNavText">日本語で</span>
+        </button>
+
+        <button
+          className={`BottomNavTab ${activeTab === 3 ? 'active' : ''}`}
+          onClick={() => setActiveTab(3)}
+        >
+          <span className="BottomNavIcon">📝</span>
+          <span className="BottomNavText">試験</span>
         </button>
       </nav>
     </div>

@@ -231,6 +231,8 @@ import base64
 import io
 
 GEMINI_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
     "gemini-flash-latest",
     "gemini-3.5-flash",
     "gemini-3.8-flash",
@@ -708,11 +710,34 @@ def nihongo_naka_ni_generate():
             {"kanji": "図書館", "word": "としょかん", "meaning": "library"},
         ]
 
-    # ── 5. Build prompt for a substantial 3-paragraph passage ─────────────
+    # ── 5. Build prompt for a realistic, cohesive everyday passage ────────
+    REALISTIC_SCENARIOS = [
+        "planning a weekend day trip by train with a close friend, discussing departure times, snacks, and what to visit",
+        "ordering dinner at a small neighborhood restaurant and asking the staff for recommendations and dietary details",
+        "visiting a local clinic because of a mild cold, explaining symptoms to the doctor, and picking up medicine",
+        "talking with a coworker about an upcoming deadline, sharing a problem, and deciding how to divide the remaining work",
+        "preparing to move into a new apartment, comparing rent and distance to the station, and choosing furniture",
+        "meeting an old classmate at a café after several months and catching up on jobs, hobbies, and family",
+        "getting caught in unexpected rain while shopping for a birthday gift and adjusting plans for the evening",
+        "signing up for a weekend hobby class or local gym, asking about schedules, rules, and trial lessons",
+        "helping a friend prepare for a job interview by practicing common questions and giving practical advice",
+        "visiting a post office or convenience store to send a package overseas and checking the delivery time and cost",
+        "cooking a homemade meal with a roommate or family member after forgetting one key ingredient at the store",
+        "returning a borrowed item to a neighbor and having a warm conversation about local neighborhood events",
+    ]
+    day_index = datetime.now(IST).timetuple().tm_yday
+    if force_regen:
+        scenario = _rnd.choice(REALISTIC_SCENARIOS)
+    else:
+        scenario = REALISTIC_SCENARIOS[day_index % len(REALISTIC_SCENARIOS)]
+
     g_str = "; ".join(f"{g['pattern']} ({g['meaning']})" for g in sel_g)
     v_str = ", ".join(f"{v['kanji'] or v['word']} ({v['meaning'][:35]})" for v in sel_v)
 
-    prompt = f"""You are an expert Japanese language teacher creating a translation exercise for a JLPT {level} student.
+    prompt = f"""You are a native English writer and expert Japanese language teacher creating a realistic translation exercise for a JLPT {level} student.
+
+SCENARIO / TOPIC:
+{scenario}
 
 AVAILABLE LEARNED GRAMMAR PATTERNS from student's profile:
 {g_str}
@@ -721,21 +746,19 @@ AVAILABLE LEARNED VOCABULARY from student's profile:
 {v_str}
 
 TASK:
-Write a LONG, substantial English reading and translation passage (between 180 and 240 words, divided into 3 detailed paragraphs separated by \\n\\n) for the student to translate into Japanese.
+Write a NATURAL, REALISTIC English short passage (160–220 words, 3 cohesive paragraphs separated by \\n\\n) that reads like a genuine real-life story, journal entry, or everyday experience — NOT a textbook exercise or generic template.
 
-Structure the passage across 3 cohesive paragraphs:
-- Paragraph 1: Morning routine, background context, and initial intentions or obligations.
-- Paragraph 2: Midday events, activities, interactions with others, and key events.
-- Paragraph 3: Evening conclusion, reflections, thoughts, questions, and plans for tomorrow.
-
-Requirements:
-1. The passage MUST naturally incorporate as many of the provided grammar patterns (at least 5-7) and vocabulary items (at least 12-18) as possible.
-2. The English should be natural, coherent, and vivid.
-3. Provide the complete, accurate Japanese translation matching the English paragraph by paragraph (separated by \\n\\n), strictly using the learned grammar patterns and vocabulary.
-4. List the grammar patterns and vocabulary words that were utilized.
+STRICT QUALITY RULES:
+1. Do NOT use the cliché "Yesterday morning I woke up early... At midday... In the evening..." template.
+2. Focus on ONE specific, believable real-life situation with concrete details (names, places, times, prices, feelings, small realistic obstacles or decisions).
+3. Only weave in grammar patterns and vocabulary from the lists above when they fit COMPLETELY naturally — do NOT force awkward or unnatural sentences just to fit a word. Aim for 4–6 grammar patterns and 8–14 vocabulary items.
+4. Provide a natural, accurate Japanese reference translation matching paragraph by paragraph (separated by \\n\\n) using natural, idiomatic {level}-appropriate Japanese.
+5. List only the grammar patterns and vocabulary words that were actually used.
 
 Return ONLY valid JSON (no markdown fences):
 {{
+  "title": "Short natural title for the passage",
+  "scenario": "{scenario}",
   "english": "Paragraph 1...\\n\\nParagraph 2...\\n\\nParagraph 3...",
   "japanese": "段落1...\\n\\n段落2...\\n\\n段落3...",
   "grammar_used": ["pattern1", "pattern2", "pattern3"],
@@ -749,34 +772,66 @@ Return ONLY valid JSON (no markdown fences):
         except Exception as ge:
             print(f"Gemini call error: {ge}")
 
-    # Fallback passage if Gemini call failed
+    # Realistic fallback pool if Gemini call failed
     if not result or not result.get("english"):
+        fallback_pool = [
+            {
+                "title": "Changing Weekend Plans",
+                "scenario": "planning a weekend day trip by train with a close friend",
+                "english": (
+                    "On Friday night, my friend Kenji sent me a message asking if we could leave earlier for our trip to Kamakura on Saturday. "
+                    "At first I thought about taking the eight o'clock train, but I still had to buy my ticket and return a book to the library near the station. "
+                    "We agreed to meet by the south exit at nine instead, where there is a small bakery we both wanted to try.\n\n"
+                    "The next morning, the weather turned cooler than the forecast had promised, so I packed a light jacket and an umbrella just in case. "
+                    "On the train, Kenji showed me a map of a quiet temple that isn't usually crowded. "
+                    "Because we arrived before noon, we didn't have to wait in line at all and even had time to sit in the garden with warm green tea.\n\n"
+                    "By the time we walked back toward the station, the clouds had finally cleared. "
+                    "Kenji suggested visiting the beach next month when it gets warmer, and I thought that was a great idea. "
+                    "Before heading home, we picked up a box of sweets for our families and promised to plan the next trip soon."
+                ),
+                "japanese": (
+                    "金曜日の夜、友達のけんじさんから、土曜日の鎌倉旅行にもう少し早く出発できないかというメッセージが届きました。"
+                    "最初は八時の電車に乗ろうと思いましたが、まだ切符を買っていなかったし、駅の近くの図書館に本を返さなければなりませんでした。"
+                    "それで、二人とも行ってみたかった小さなパン屋さんのある南口で、九時に会うことにしました。\n\n"
+                    "次の日の朝、天気予報より少し涼しくなっていたので、念のため薄い上着と傘を持って出かけました。"
+                    "電車の中で、けんじさんが普段あまり混んでいない静かなお寺の地図を見せてくれました。"
+                    "昼前に着いたおかげで、全く並ばずに済み、庭で温かい緑茶を飲みながらゆっくりする時間もありました。\n\n"
+                    "駅に向かって歩き始めた頃には、雲がすっかり晴れていました。"
+                    "けんじさんが、もっと暖かくなったら来月海に行こうと提案してくれて、とてもいいアイデアだと思いました。"
+                    "家に帰る前に家族へのお菓子を買って、また近いうちに次の旅行の計画を立てようと約束しました。"
+                ),
+            },
+            {
+                "title": "A Quiet Dinner at the Corner Café",
+                "scenario": "ordering dinner at a small neighborhood restaurant",
+                "english": (
+                    "After finishing work late on Tuesday, I was too tired to cook, so I stopped by a small café near my apartment that I had never visited before. "
+                    "Inside, there were only six tables, and jazz music was playing softly in the background. "
+                    "The owner handed me a handwritten menu and explained that the vegetable curry was the most popular dish in the evening.\n\n"
+                    "I asked if the curry was very spicy, and he smiled and said he could make it mild if I preferred. "
+                    "While waiting for my food, I noticed a shelf full of travel magazines and read an article about small towns in Hokkaido. "
+                    "When the meal arrived, it smelled wonderful and tasted just like something made at home.\n\n"
+                    "Before paying at the counter, I thanked the owner for the meal and asked what time the café opens on weekends. "
+                    "He told me they start serving coffee at ten in the morning, and that fresh cakes usually sell out by three. "
+                    "I left feeling much better than when I walked in, and I already plan to go back this Sunday."
+                ),
+                "japanese": (
+                    "火曜日の夜、仕事が遅く終わって料理をする元気がなかったので、アパートの近くにある行ったことのない小さなカフェに寄ってみました。"
+                    "店内にはテーブルが六つしかなく、静かなジャズが流れていました。"
+                    "店主さんが手書きのメニューを渡してくれて、夜は野菜カレーが一番人気だと説明してくれました。\n\n"
+                    "カレーがとても辛いか聞いてみると、店主さんは笑って、もしよければ甘口にできますよと言ってくれました。"
+                    "料理を待っている間、棚に旅行雑誌がたくさん並んでいるのに気づき、北海道の小さな町についての記事を読みました。"
+                    "カレーが運ばれてくると、とてもいい香りがして、まるで家で作ったような優しい味でした。\n\n"
+                    "レジでお金を払う前に、美味しかったとお礼を言って、週末は何時に開くのか聞いてみました。"
+                    "朝十時からコーヒーを出していて、手作りのケーキはたいてい三時頃に売り切れるそうです。"
+                    "店に入ったときよりずっと元気になって帰ることができ、今度の日曜日にもまた行こうと思っています。"
+                ),
+            },
+        ]
+        chosen = _rnd.choice(fallback_pool)
         result = {
-            "english": (
-                "Yesterday morning, I woke up early because I had an important test at school. "
-                "I quickly prepared my bag, ate a delicious breakfast, and drank warm tea with my family. "
-                "Before leaving the house, my mother told me that I must do my best, and she asked me to come home early.\n\n"
-                "At midday, I met five of my friends in front of the school library. "
-                "We were talking happily while eating lunch together under the warm sun. "
-                "Since everyone wanted to study more for next week's exam, we borrowed some interesting books from our teacher and practiced difficult questions.\n\n"
-                "In the evening, I walked back toward the train station with my classmate. "
-                "The street was quiet, and there were many pleasant sounds coming from nearby shops. "
-                "I was a little tired, but I felt very happy about what I accomplished today. "
-                "Tomorrow is the weekend, so I think that resting at home will be wonderful."
-            ),
-            "japanese": (
-                "昨日の朝、学校で大切なテストがあったので、早く起きました。"
-                "すぐにカバンを準備して、美味しい朝ご飯を食べて、家族と一緒に温かいお茶を飲みました。"
-                "家を出る前に、母は私に全力を尽くさなければならないと言って、早く帰ってくるように頼みました。\n\n"
-                "昼頃、学校の図書館の前で友達五人に会いました。"
-                "私たちは暖かい太陽の下で一緒に昼ご飯を食べながら、楽しそうに話していました。"
-                "みんな来週の試験のためにもっと勉強したかったので、先生から面白い本を借りて、難しい問題を練習しました。\n\n"
-                "夕方、クラスメートと一緒に駅に向かって歩いて帰りました。"
-                "通りは静かで、近くの店からたくさんの心地よい音が聞こえてきました。"
-                "少し疲れましたが、今日達成できたことについてとても嬉しく思いました。"
-                "明日は週末なので、家で休むことは素晴らしいと思います。"
-            ),
-            "grammar_used": [g["pattern"] for g in sel_g[:6]],
+            **chosen,
+            "grammar_used": [g["pattern"] for g in sel_g[:5]],
             "vocab_used": [f"{v['kanji']} ({v['meaning'][:25]})" for v in sel_v[:8]],
         }
 
@@ -797,6 +852,247 @@ Return ONLY valid JSON (no markdown fences):
         print(f"Error caching passage to Firebase: {pe}")
 
     return jsonify({"status": "success", "cached": False, **result})
+
+
+# ── Kokoro-FastAPI Japanese Text-to-Speech endpoint (no API key required) ──
+KOKORO_JAPANESE_VOICES = {
+    "jf_alpha",
+    "jf_gongitsune",
+    "jf_nezumi",
+    "jf_tebukuro",
+    "jm_kumo",
+}
+
+@app.route("/api/tts/kokoro", methods=["POST"])
+@app.route("/api/tts/luvvoice", methods=["POST"])
+def kokoro_tts():
+    data = request.get_json() or {}
+    text = str(data.get("text", "")).strip()
+    if not text:
+        return jsonify({"status": "error", "error": "Missing 'text' in request body"}), 400
+
+    base_url = os.getenv("KOKORO_API_URL", "http://100.74.128.71:8880").strip().rstrip("/")
+    endpoint = base_url if base_url.endswith("/v1/audio/speech") else f"{base_url}/v1/audio/speech"
+
+    default_voice = os.getenv("KOKORO_VOICE", "jf_alpha").strip() or "jf_alpha"
+    voice = str(data.get("voice") or default_voice).strip()
+    if voice not in KOKORO_JAPANESE_VOICES:
+        voice = "jf_alpha"
+
+    response_format = str(data.get("response_format", "mp3")).strip().lower()
+    if response_format not in ("mp3", "wav"):
+        response_format = "mp3"
+    mime_type = "audio/wav" if response_format == "wav" else "audio/mpeg"
+
+    try:
+        speed = float(data.get("speed", 1.0))
+    except (TypeError, ValueError):
+        speed = 1.0
+    speed = max(0.5, min(2.0, speed))
+
+    try:
+        resp = requests.post(
+            endpoint,
+            headers={"Content-Type": "application/json"},
+            json={
+                "model": "kokoro",
+                "input": text,
+                "voice": voice,
+                "lang_code": "j",
+                "response_format": response_format,
+                "speed": speed,
+                "stream": True
+            },
+            timeout=60
+        )
+        if resp.status_code == 200 and resp.content:
+            audio_b64 = base64.b64encode(resp.content).decode("utf-8")
+            return jsonify({
+                "status": "success",
+                "provider": "kokoro",
+                "voice": voice,
+                "speed": speed,
+                "mime_type": mime_type,
+                "audio_data": audio_b64
+            })
+        return jsonify({
+            "status": "error",
+            "error": f"Kokoro API returned status {resp.status_code}"
+        }), 502
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"status": "error", "error": str(e)}), 500
+
+
+# ── 試験 (Exam) — AI-generated JLPT N4 grammar quiz from Firebase patterns ─
+@app.route("/api/exam/generate", methods=["POST"])
+def generate_exam_quiz():
+    data = request.get_json() or {}
+    user_id = str(data.get("user_id", 0))
+    level = str(data.get("level", "N4")).upper()
+    try:
+        num_questions = int(data.get("num_questions", 5))
+    except (TypeError, ValueError):
+        num_questions = 5
+    num_questions = max(3, min(15, num_questions))
+
+    supplied_patterns = data.get("grammar_patterns")
+    firebase_url = os.getenv("FIREBASE_DB_URL", "https://japanese-practice-bdcce-default-rtdb.firebaseio.com")
+    api_key = os.getenv("GOOGLE_GENERATIVE_AI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+
+    patterns = []
+    if isinstance(supplied_patterns, list) and len(supplied_patterns) > 0:
+        for p in supplied_patterns:
+            if isinstance(p, dict) and p.get("pattern"):
+                patterns.append({
+                    "id": str(p.get("id", "")),
+                    "pattern": str(p.get("pattern", "")),
+                    "meaning": str(p.get("meaning", "")),
+                    "usage": str(p.get("usage", "")),
+                    "level": str(p.get("level", level)),
+                })
+
+    # Fallback: read grammar directly from Firebase + Grammar.json
+    if not patterns:
+        grammar_json_path = os.path.join(os.path.dirname(__file__), "..", "src", "Components", "Grammar.json")
+        all_static_grammar = []
+        if os.path.exists(grammar_json_path):
+            try:
+                with open(grammar_json_path, "r", encoding="utf-8") as gf:
+                    all_static_grammar = json.load(gf)
+            except Exception:
+                pass
+        try:
+            gr = requests.get(f"{firebase_url}/{user_id}/grammar.json", timeout=5)
+            if gr.status_code == 200 and gr.json():
+                gd = gr.json()
+                learned_ids = set(gd.get("GrammarLearned", []) or [])
+                custom_list = gd.get("customPatterns", []) or []
+                for item in all_static_grammar:
+                    if (item.get("id") in learned_ids) and (item.get("level", "N5").upper() == level):
+                        patterns.append({
+                            "id": item.get("id", ""),
+                            "pattern": item.get("pattern", ""),
+                            "meaning": item.get("meaning", ""),
+                            "usage": item.get("usage", ""),
+                            "level": item.get("level", level),
+                        })
+                for c in custom_list:
+                    if isinstance(c, dict) and c.get("pattern") and str(c.get("level", level)).upper() == level:
+                        patterns.append({
+                            "id": c.get("id", "custom"),
+                            "pattern": c.get("pattern", ""),
+                            "meaning": c.get("meaning", ""),
+                            "usage": c.get("usage", ""),
+                            "level": str(c.get("level", level)).upper(),
+                        })
+        except Exception as e:
+            print(f"Error loading grammar for exam: {e}")
+
+        if not patterns:
+            patterns = [
+                {
+                    "id": item.get("id", ""),
+                    "pattern": item.get("pattern", ""),
+                    "meaning": item.get("meaning", ""),
+                    "usage": item.get("usage", ""),
+                    "level": item.get("level", level),
+                }
+                for item in all_static_grammar
+                if str(item.get("level", "N5")).upper() == level
+            ]
+
+    if not patterns:
+        return jsonify({
+            "status": "error",
+            "error": f"No {level} grammar patterns found in Firebase. Add or mark some {level} grammar patterns first."
+        }), 400
+
+    import random as _rnd
+    _rnd.shuffle(patterns)
+    selected_patterns = patterns[:max(num_questions, 10)]
+    fmt_patterns = "\n".join(
+        f"- {p['pattern']} : {p['meaning']}" + (f" ({p['usage']})" if p.get("usage") else "")
+        for p in selected_patterns
+    )
+
+    prompt = f"""You are an expert JLPT {level} exam writer creating a realistic grammar quiz (試験) based strictly on the student's grammar patterns from Firebase.
+
+TARGET GRAMMAR PATTERNS ({level}):
+{fmt_patterns}
+
+TASK:
+Generate EXACTLY {num_questions} JLPT {level}-level multiple-choice grammar questions testing these patterns in natural, realistic Japanese sentences.
+
+REQUIREMENTS:
+1. Each question MUST have a natural Japanese sentence with a blank written as （　　）.
+2. Provide exactly 4 plausible Japanese options — only ONE is grammatically and contextually correct; the other 3 should be realistic distractors (similar forms, wrong conjugations, or other grammar patterns).
+3. Spread the questions across different patterns from the list above.
+4. Provide a hiragana reading (`reading`), a brief English meaning hint (`english_hint`), the exact `grammar_pattern` tested, its `grammar_meaning`, and a clear 1-2 sentence `explanation`.
+5. `correct_option` MUST be an integer 0, 1, 2, or 3 matching the correct entry in `options`.
+6. Return ONLY valid JSON (no markdown fences).
+
+JSON format:
+{{
+  "title": "JLPT {level} Grammar Quiz",
+  "questions": [
+    {{
+      "id": "q1",
+      "question_jp": "明日、雨が（　　）、旅行は中止にします。",
+      "reading": "あした、あめが（　　）、りょこうは ちゅうしに します。",
+      "english_hint": "If it rains tomorrow, we will cancel the trip.",
+      "grammar_pattern": "〜たら",
+      "grammar_meaning": "if / when",
+      "options": ["降ったら", "降って", "降りながら", "降るために"],
+      "correct_option": 0,
+      "explanation": "〜たら is used for conditional 'if' situations. The other options express sequence, simultaneous action, or purpose."
+    }}
+  ]
+}}"""
+
+    quiz = call_gemini(prompt, max_tokens=2800) if api_key else None
+    if not quiz or not isinstance(quiz.get("questions"), list) or len(quiz["questions"]) == 0:
+        return jsonify({
+            "status": "error",
+            "error": "Failed to generate exam questions from AI. Please check the backend Gemini API key and try again."
+        }), 502
+
+    cleaned_questions = []
+    for idx, q in enumerate(quiz["questions"][:num_questions]):
+        opts = q.get("options", [])
+        if not isinstance(opts, list) or len(opts) < 2:
+            continue
+        try:
+            c_idx = int(q.get("correct_option", 0))
+        except (TypeError, ValueError):
+            c_idx = 0
+        if c_idx < 0 or c_idx >= len(opts):
+            c_idx = 0
+        cleaned_questions.append({
+            "id": q.get("id") or f"q{idx + 1}",
+            "question_jp": q.get("question_jp", ""),
+            "reading": q.get("reading", ""),
+            "english_hint": q.get("english_hint", ""),
+            "grammar_pattern": q.get("grammar_pattern", ""),
+            "grammar_meaning": q.get("grammar_meaning", ""),
+            "options": opts[:4],
+            "correct_option": c_idx,
+            "explanation": q.get("explanation", ""),
+        })
+
+    if not cleaned_questions:
+        return jsonify({
+            "status": "error",
+            "error": "AI returned invalid question data. Please try generating again."
+        }), 502
+
+    return jsonify({
+        "status": "success",
+        "title": quiz.get("title") or f"JLPT {level} Grammar Quiz",
+        "level": level,
+        "patterns_count": len(patterns),
+        "questions": cleaned_questions,
+    })
 
 
 if __name__ == "__main__":
