@@ -36,7 +36,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
   const [audioStreaming, setAudioStreaming] = useState(false);
   const [audioError, setAudioError] = useState("");
   const [audioSrc, setAudioSrc] = useState("");
-  const [audioRate, setAudioRate] = useState(1.0);
+  const [audioRate, setAudioRate] = useState(0.85);
   const [selectedVoice, setSelectedVoice] = useState("jf_alpha");
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [browserSpeaking, setBrowserSpeaking] = useState(false);
