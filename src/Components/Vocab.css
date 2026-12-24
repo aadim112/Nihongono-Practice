@@ -392,7 +392,9 @@
 }
 
 @keyframes revisionSpin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .RevisionLoadingText {
@@ -632,6 +634,7 @@
     opacity: 0;
     transform: scale(0.96) translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
@@ -1256,4 +1259,134 @@
   border: 1px solid var(--border-subtle);
   padding: 4px 10px;
   border-radius: var(--radius-pill);
+}
+
+/* Custom Vocab Form */
+.ModeToggleBtn.active {
+  background-color: #1d1d1f;
+  border-color: #1d1d1f;
+  color: #ffffff;
+}
+
+.CustomVocabForm {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.CustomVocabGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr 110px;
+  gap: 10px;
+  align-items: end;
+}
+
+.CustomVocabField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.CustomVocabLabel {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.CustomVocabInput {
+  flex: none;
+  width: 100%;
+  height: 40px;
+  font-size: 13.5px;
+  box-sizing: border-box;
+}
+
+.CustomVocabActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Inline Edit Meaning Controls */
+.WordCardEditBtn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-fast);
+  rotate: 90deg;
+}
+
+.WordCardEditBtn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background-color: var(--color-primary-subtle, rgba(197, 5, 12, 0.06));
+}
+
+.WordCardEditForm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.WordCardEditInput {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-primary);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.WordCardEditActions {
+  display: flex;
+  gap: 6px;
+}
+
+.WordCardEditSaveBtn,
+.WordCardEditCancelBtn {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid var(--border-default);
+}
+
+.WordCardEditSaveBtn {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #ffffff;
+}
+
+.WordCardEditSaveBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.WordCardEditCancelBtn {
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+@media (max-width: 768px) {
+  .CustomVocabGrid {
+    grid-template-columns: 1fr;
+  }
 }

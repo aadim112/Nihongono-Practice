@@ -1,6 +1,6 @@
 import './Vocab.css'
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { ref, push, update, get, child, onValue, set, remove } from "firebase/database";
+import { ref, update, get, onValue, set, remove } from "firebase/database";
 import db from './firebase'
 import jmdictData from '../data/jmdict.json';
 import kanjiCatalog from '../data/kanjiCatalog.json';
@@ -9,7 +9,6 @@ import { recordLearningActivity } from '../utils/activityTracker';
 
 const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
     const [inputValue, setInputValue] = useState('');
-    const [wordCount, setWordCount] = useState(0);
     const [romanjiBuffer, setRomanjiBuffer] = useState(''); 
     const [words, setWords] = useState([]);
     const [uploadedWord, setUploadedWords] = useState([]);
@@ -39,6 +38,19 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
     // Revision source state
     const [revisionSourceType, setRevisionSourceType] = useState('ALL'); // 'ALL' | 'N5' | 'N4' | 'GROUP'
     const [revisionGroupId, setRevisionGroupId] = useState('');
+
+    // Custom vocab state
+    const [showCustomVocabForm, setShowCustomVocabForm] = useState(false);
+    const [customWord, setCustomWord] = useState('');
+    const [customKanji, setCustomKanji] = useState('');
+    const [customMeaning, setCustomMeaning] = useState('');
+    const [customLevel, setCustomLevel] = useState(selectedLevel || 'N5');
+    const [isSavingCustom, setIsSavingCustom] = useState(false);
+
+    // Edit vocab meaning state
+    const [editingWordKey, setEditingWordKey] = useState(null);
+    const [editingMeaningInput, setEditingMeaningInput] = useState('');
+    const [isSavingMeaning, setIsSavingMeaning] = useState(false);
 
     const revisionSessionRef = useRef({ sig: '', remainingIds: [], asked: new Set() });
     const revisionAutoStartedRef = useRef(false);
@@ -81,7 +93,6 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                 const uniqueWords = dedupeVocabWords(wordList);
 
                 setUploadedWords(uniqueWords);
-                setWordCount(uniqueWords.length);
                 setMaxScoresByUser(prev => ({
                     ...prev,
                     [user]: Number((!Array.isArray(data) && data.revisionMaxScore) ?? 0)
@@ -121,7 +132,6 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                 }
             } else {
                 setUploadedWords([]);
-                setWordCount(0);
                 setVocabGroups([]);
                 setMaxScoresByUser(prev => ({ ...prev, [user]: 0 }));
             }
@@ -440,6 +450,141 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
             });
         } catch (err) {
             console.error('Failed to remove word from group:', err);
+        }
+    };
+
+    const handleAddCustomVocab = async (e) => {
+        e.preventDefault();
+        const wordText = customWord.trim();
+        const meaningText = customMeaning.trim();
+        const kanjiText = customKanji.trim() || wordText;
+        const levelText = (customLevel || selectedLevel || 'N5').toUpperCase();
+
+        if (!wordText || !meaningText) return;
+
+        setIsSavingCustom(true);
+        try {
+            const newItem = {
+                word: wordText,
+                kanji: kanjiText,
+                meaning: meaningText,
+                level: levelText,
+                confidence: 0,
+                custom: true,
+            };
+
+            const vocabRef = ref(db, `${user}/vocab`);
+            const snapshot = await get(vocabRef);
+            const data = snapshot.exists() ? snapshot.val() : {};
+            const existingWords = toWordArray(data.words || data);
+            const updatedWords = dedupeVocabWords([...existingWords, newItem]);
+
+            await update(vocabRef, {
+                words: updatedWords,
+                totalCount: updatedWords.length,
+            });
+
+            recordLearningActivity(user, {
+                section: 'vocab',
+                action: 'vocab_add',
+                itemId: wordText,
+                effort: 2,
+                metadata: { wordCount: 1, custom: true },
+            }).catch(() => {});
+
+            fetch(`${BACKEND_URL}/api/add-vocab`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ words: [newItem] }),
+            }).catch(() => {});
+
+            const userLevels = getUserKanjiLevels(user);
+            if (userLevels.length > 0) {
+                await updateKanjiTracking([newItem]);
+            }
+
+            setCustomWord('');
+            setCustomKanji('');
+            setCustomMeaning('');
+            setShowCustomVocabForm(false);
+        } catch (err) {
+            console.error('Failed to save custom vocab:', err);
+            alert('Could not save your custom word. Please try again.');
+        } finally {
+            setIsSavingCustom(false);
+        }
+    };
+
+    const startEditMeaning = (wordItem) => {
+        setEditingWordKey(vocabIdentityKey(wordItem));
+        setEditingMeaningInput(String(wordItem?.meaning || ''));
+    };
+
+    const cancelEditMeaning = () => {
+        setEditingWordKey(null);
+        setEditingMeaningInput('');
+    };
+
+    const handleSaveEditedMeaning = async (wordItem) => {
+        const newMeaning = editingMeaningInput.trim();
+        if (!wordItem || !newMeaning) return;
+
+        const oldKey = vocabIdentityKey(wordItem);
+        const targetIndex = uploadedWord.findIndex(w => vocabIdentityKey(w) === oldKey);
+        if (targetIndex === -1) {
+            cancelEditMeaning();
+            return;
+        }
+
+        const updatedItem = { ...uploadedWord[targetIndex], meaning: newMeaning };
+        const newKey = vocabIdentityKey(updatedItem);
+
+        setIsSavingMeaning(true);
+        try {
+            const updatedWords = [...uploadedWord];
+            updatedWords[targetIndex] = updatedItem;
+
+            await update(ref(db, `${user}/vocab`), {
+                words: updatedWords,
+                totalCount: updatedWords.length,
+            });
+
+            // Keep any groups referencing this word pointed at the updated identity key
+            if (oldKey !== newKey && vocabGroups.length > 0) {
+                const groupUpdates = vocabGroups
+                    .filter(g => Array.isArray(g.wordKeys) && g.wordKeys.includes(oldKey))
+                    .map(g => {
+                        const nextKeys = Array.from(
+                            new Set(g.wordKeys.map(k => (k === oldKey ? newKey : k)))
+                        );
+                        return update(ref(db, `${user}/vocab/groups/${g.id}`), {
+                            wordKeys: nextKeys,
+                        });
+                    });
+                await Promise.all(groupUpdates);
+            }
+
+            fetch(`${BACKEND_URL}/api/add-vocab`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    words: [{
+                        word: updatedItem.word,
+                        kanji: updatedItem.kanji || '',
+                        meaning: newMeaning,
+                        level: updatedItem.level || selectedLevel || 'N5',
+                        confidence: getWordConfidence(updatedItem),
+                    }],
+                }),
+            }).catch(() => {});
+
+            setUploadedWords(updatedWords);
+            cancelEditMeaning();
+        } catch (err) {
+            console.error('Failed to update vocab meaning:', err);
+            alert('Could not update meaning. Please try again.');
+        } finally {
+            setIsSavingMeaning(false);
         }
     };
 
@@ -1534,7 +1679,93 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                         >
                             {isRevisionMode ? '← Back to Vocab List' : '📖 Vocab Revision Session'}
                         </button>
+                        <button
+                            type='button'
+                            className={`ModeToggleBtn ${showCustomVocabForm ? 'active' : ''}`}
+                            onClick={() => {
+                                setCustomLevel(selectedLevel || 'N5');
+                                setShowCustomVocabForm(prev => !prev);
+                            }}
+                        >
+                            {showCustomVocabForm ? '✕ Close Custom Form' : '+ Add Custom Vocab'}
+                        </button>
                     </div>
+
+                    {showCustomVocabForm && (
+                        <form className='CustomVocabForm' onSubmit={handleAddCustomVocab}>
+                            <div className='CustomVocabGrid'>
+                                <div className='CustomVocabField'>
+                                    <label className='CustomVocabLabel' htmlFor='custom-vocab-word'>Reading / Word *</label>
+                                    <input
+                                        id='custom-vocab-word'
+                                        type='text'
+                                        className='VocabInputField CustomVocabInput'
+                                        placeholder='e.g. たべる or コーヒー'
+                                        value={customWord}
+                                        onChange={(e) => setCustomWord(e.target.value)}
+                                        required
+                                    />
+                                </div>
+                                <div className='CustomVocabField'>
+                                    <label className='CustomVocabLabel' htmlFor='custom-vocab-kanji'>Kanji (optional)</label>
+                                    <input
+                                        id='custom-vocab-kanji'
+                                        type='text'
+                                        className='VocabInputField CustomVocabInput'
+                                        placeholder='e.g. 食べる'
+                                        value={customKanji}
+                                        onChange={(e) => setCustomKanji(e.target.value)}
+                                    />
+                                </div>
+                                <div className='CustomVocabField CustomVocabFieldWide'>
+                                    <label className='CustomVocabLabel' htmlFor='custom-vocab-meaning'>Meaning *</label>
+                                    <input
+                                        id='custom-vocab-meaning'
+                                        type='text'
+                                        className='VocabInputField CustomVocabInput'
+                                        placeholder='e.g. to eat'
+                                        value={customMeaning}
+                                        onChange={(e) => setCustomMeaning(e.target.value)}
+                                        required
+                                    />
+                                </div>
+                                <div className='CustomVocabField CustomVocabFieldLevel'>
+                                    <label className='CustomVocabLabel' htmlFor='custom-vocab-level'>Level</label>
+                                    <select
+                                        id='custom-vocab-level'
+                                        className='VocabInputField CustomVocabInput'
+                                        value={customLevel}
+                                        onChange={(e) => setCustomLevel(e.target.value)}
+                                    >
+                                        <option value='N5'>N5</option>
+                                        <option value='N4'>N4</option>
+                                        <option value='N3'>N3</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div className='CustomVocabActions'>
+                                <button
+                                    type='submit'
+                                    className='AddWordBtn'
+                                    disabled={isSavingCustom || !customWord.trim() || !customMeaning.trim()}
+                                >
+                                    {isSavingCustom ? 'Saving…' : 'Save Custom Word'}
+                                </button>
+                                <button
+                                    type='button'
+                                    className='ModeToggleBtn'
+                                    onClick={() => {
+                                        setShowCustomVocabForm(false);
+                                        setCustomWord('');
+                                        setCustomKanji('');
+                                        setCustomMeaning('');
+                                    }}
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </form>
+                    )}
                 </div>
 
                 {words.length > 0 && (
@@ -1686,6 +1917,7 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                                     .map((w, index) => {
                                     const itemConfidence = getWordConfidence(w);
                                     const wordKey = vocabIdentityKey(w);
+                                    const isEditing = editingWordKey === wordKey;
                                     return (
                                         <li key={`${w.word}-${w.kanji}-${index}`} className="WordCardItem">
                                             <div className="WordCardConfidenceBar" style={{ width: `${itemConfidence}%` }} />
@@ -1697,6 +1929,14 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                                                 <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                                                     <span className="WordCardLevelBadge">{w.level || selectedLevel || 'N5'}</span>
                                                     <span className="WordCardConfidenceTag">{itemConfidence}%</span>
+                                                    <button
+                                                        type="button"
+                                                        className="WordCardEditBtn"
+                                                        title="Edit meaning"
+                                                        onClick={() => startEditMeaning(w)}
+                                                    >
+                                                        ✎
+                                                    </button>
                                                     {activeListGroup && (
                                                         <button
                                                             type="button"
@@ -1709,7 +1949,45 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                                                     )}
                                                 </div>
                                             </div>
-                                            <div className="WordCardMeaning">{w.meaning}</div>
+                                            {isEditing ? (
+                                                <div className="WordCardEditForm">
+                                                    <input
+                                                        type="text"
+                                                        className="WordCardEditInput"
+                                                        value={editingMeaningInput}
+                                                        onChange={(e) => setEditingMeaningInput(e.target.value)}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                handleSaveEditedMeaning(w);
+                                                            } else if (e.key === 'Escape') {
+                                                                cancelEditMeaning();
+                                                            }
+                                                        }}
+                                                        autoFocus
+                                                    />
+                                                    <div className="WordCardEditActions">
+                                                        <button
+                                                            type="button"
+                                                            className="WordCardEditSaveBtn"
+                                                            onClick={() => handleSaveEditedMeaning(w)}
+                                                            disabled={isSavingMeaning || !editingMeaningInput.trim()}
+                                                        >
+                                                            {isSavingMeaning ? 'Saving…' : 'Save'}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="WordCardEditCancelBtn"
+                                                            onClick={cancelEditMeaning}
+                                                            disabled={isSavingMeaning}
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="WordCardMeaning">{w.meaning}</div>
+                                            )}
                                         </li>
                                     );
                                 })}

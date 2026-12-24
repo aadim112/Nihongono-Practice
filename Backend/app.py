@@ -231,335 +231,135 @@ import base64
 import io
 
 GEMINI_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-flash-latest",
-    "gemini-3.5-flash",
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
+    "gemini-flash-latest",
     "gemini-flash-lite-latest",
-    "gemini-pro-latest"
 ]
 
+_CACHED_DISCOVERED_MODELS = None
+_LAST_WORKING_MODEL = None
+_UNAVAILABLE_MODELS = set()
 
-def call_gemini(prompt, max_tokens=1200):
+
+def _is_text_generation_model(name):
+    lower = name.lower()
+    excluded = ("embedding", "imagen", "veo", "-image", "-tts", "audio", "robotics", "computer-use")
+    return not any(tok in lower for tok in excluded)
+
+
+def _get_available_gemini_models(api_key):
+    global _CACHED_DISCOVERED_MODELS
+    if _CACHED_DISCOVERED_MODELS is not None:
+        return _CACHED_DISCOVERED_MODELS
+    try:
+        r = requests.get(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
+            timeout=10
+        )
+        if r.status_code == 200:
+            models = r.json().get("models", [])
+            usable = []
+            for m in models:
+                methods = m.get("supportedGenerationMethods") or []
+                name = (m.get("name") or "").replace("models/", "")
+                if "generateContent" in methods and name and _is_text_generation_model(name):
+                    usable.append(name)
+            # Prioritize newest flash models first
+            usable.sort(key=lambda n: (
+                0 if "flash" in n else 1,
+                0 if "3.8" in n else (1 if "3.5" in n else (2 if "3-" in n else (3 if "latest" in n else 4))),
+                n
+            ))
+            if usable:
+                _CACHED_DISCOVERED_MODELS = usable
+                print(f"[Gemini] Discovered {len(usable)} usable text models: {usable[:8]}")
+                return usable
+    except Exception as e:
+        print(f"[Gemini] Model discovery failed: {e}")
+    return GEMINI_MODELS
+
+
+def _extract_json_object(raw_text):
+    text = (raw_text or "").strip()
+    if not text:
+        raise ValueError("Empty response text from Gemini")
+    if text.startswith("```"):
+        text = text.replace("```json", "").replace("```", "").strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            return json.loads(text[start:end + 1])
+        raise
+
+
+def call_gemini(prompt, max_tokens=1200, error_out=None):
+    global _LAST_WORKING_MODEL
     api_key = os.getenv("GOOGLE_GENERATIVE_AI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not api_key:
+        if isinstance(error_out, list):
+            error_out.append("GOOGLE_GENERATIVE_AI_API_KEY is not set.")
         return None
-    for m_name in GEMINI_MODELS:
+    parts = [{"text": prompt}]
+
+    # Try last working model FIRST so subsequent requests have zero wasted latency
+    discovered = _get_available_gemini_models(api_key)
+    ordered = []
+    if _LAST_WORKING_MODEL and _LAST_WORKING_MODEL not in _UNAVAILABLE_MODELS:
+        ordered.append(_LAST_WORKING_MODEL)
+    for m in GEMINI_MODELS + discovered:
+        if m not in _UNAVAILABLE_MODELS and _is_text_generation_model(m) and m not in ordered:
+            ordered.append(m)
+
+    errors = []
+    for m_name in ordered[:8]:
         try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={api_key}"
             payload = {
-                "contents": [{"parts": [{"text": prompt}]}],
+                "contents": [{"parts": parts}],
                 "generationConfig": {
                     "temperature": 0.75,
                     "maxOutputTokens": max_tokens,
                     "response_mime_type": "application/json"
                 }
             }
-            resp = requests.post(url, json=payload, timeout=30)
+            resp = requests.post(url, json=payload, timeout=20)
             if resp.status_code == 200:
-                raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-                if raw.startswith("```"):
-                    raw = raw.replace("```json", "").replace("```", "").strip()
-                parsed = json.loads(raw)
+                body = resp.json()
+                candidates = body.get("candidates") or []
+                if not candidates:
+                    err = f"{m_name}: no candidates ({body.get('promptFeedback', 'blocked')})"
+                    errors.append(err)
+                    print(f"[Gemini] {err}")
+                    continue
+                content_parts = candidates[0].get("content", {}).get("parts") or []
+                raw = "".join(p.get("text", "") for p in content_parts if isinstance(p, dict)).strip()
+                parsed = _extract_json_object(raw)
+                if _LAST_WORKING_MODEL != m_name:
+                    _LAST_WORKING_MODEL = m_name
+                    print(f"[Gemini] Pinned fast working model: {m_name}")
                 return parsed
-        except Exception:
-            pass
+            elif resp.status_code == 404:
+                _UNAVAILABLE_MODELS.add(m_name)
+                err = f"{m_name}: HTTP 404 (skipped for future requests)"
+                errors.append(err)
+                print(f"[Gemini] {err}")
+            else:
+                snippet = resp.text[:160].replace("\n", " ")
+                err = f"{m_name}: HTTP {resp.status_code} ({snippet})"
+                errors.append(err)
+                print(f"[Gemini] {err}")
+        except Exception as e:
+            err = f"{m_name}: {type(e).__name__}: {e}"
+            errors.append(err)
+            print(f"[Gemini] {err}")
+    if isinstance(error_out, list) and errors:
+        error_out.append(" | ".join(errors[:3]))
     return None
-
-def fetch_tts_audio(text, api_key, rate=0.85):
-    try:
-        tts_url = f"https://texttospeech.googleapis.com/v1/text:synthesize?key={api_key}"
-        tts_payload = {
-            "input": {"ssml": text},
-            "voice": {"languageCode": "ja-JP", "name": "ja-JP-Neural2-B"},
-            "audioConfig": {"audioEncoding": "MP3", "speakingRate": rate, "pitch": -2.0}
-        }
-        r = requests.post(tts_url, json=tts_payload, timeout=12)
-        if r.status_code == 200:
-            return r.json().get("audioContent", "")
-    except Exception:
-        pass
-    return ""
-
-@app.route("/api/listening/update-grammar-confidence", methods=["POST"])
-def update_grammar_confidence():
-    data = request.get_json() or {}
-    user_id = str(data.get("user_id", 0))
-    grammar_ids = data.get("grammar_ids", [])  # list of grammar pattern IDs used
-    delta = int(data.get("delta", 15))  # +delta for correct, -delta for wrong
-    firebase_url = os.getenv("FIREBASE_DB_URL", "https://nihongoforbeg-default-rtdb.firebaseio.com")
-    try:
-        # Fetch current grammar confidence map  {grammar_id: score}
-        resp = requests.get(f"{firebase_url}/{user_id}/grammar/grammarConfidence.json", timeout=5)
-        conf_map = {}
-        if resp.status_code == 200 and resp.json():
-            conf_map = resp.json()
-
-        for gid in grammar_ids:
-            current = conf_map.get(gid, 0)
-            conf_map[gid] = max(0, min(500, current + delta))
-
-        # Write back
-        put_resp = requests.put(
-            f"{firebase_url}/{user_id}/grammar/grammarConfidence.json",
-            json=conf_map,
-            timeout=5
-        )
-        return jsonify({"status": "success", "updated": conf_map})
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({"error": str(e)}), 500
-
-@app.route("/api/listening/generate", methods=["POST"])
-def generate_listening_exercise():
-    data = request.get_json() or {}
-    user_id = str(data.get("user_id", 0))
-    level = data.get("level", "N5")  # N5, N4, N3
-
-    firebase_url = os.getenv("FIREBASE_DB_URL", "https://nihongoforbeg-default-rtdb.firebaseio.com")
-    api_key = os.getenv("GOOGLE_GENERATIVE_AI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-
-    # ── 1. Vocabulary from Weaviate ──────────────────────────────────────────
-    words_list = []
-    try:
-        client = get_weaviate_client()
-        collection = client.collections.get("JapaneseVocab")
-        level_themes = {
-            "N5": "daily life food home school weather greetings numbers",
-            "N4": "work travel shopping schedules weather hobbies feelings",
-            "N3": "news opinions abstract ideas social situations politics"
-        }
-        query = level_themes.get(level, level_themes["N5"])
-
-        # Medium-confidence words (focus zone)
-        try:
-            med_f = Filter.by_property("confidence").greater_or_equal(80) & Filter.by_property("confidence").less_or_equal(320)
-            med_r = collection.query.near_text(query=query, filters=med_f, limit=6,
-                                               return_properties=["word", "kanji", "meaning", "confidence"])
-            for obj in med_r.objects:
-                words_list.append({k: obj.properties.get(k, "") for k in ["word", "kanji", "meaning", "confidence"]})
-        except Exception:
-            pass
-
-        # Low-confidence words (struggling zone)
-        if len(words_list) < 3:
-            try:
-                low_f = Filter.by_property("confidence").less_than(80)
-                low_r = collection.query.near_text(query=query, filters=low_f, limit=3,
-                                                   return_properties=["word", "kanji", "meaning", "confidence"])
-                for obj in low_r.objects:
-                    w = obj.properties.get("word", "")
-                    if w and not any(x["word"] == w for x in words_list):
-                        words_list.append({k: obj.properties.get(k, "") for k in ["word", "kanji", "meaning", "confidence"]})
-            except Exception:
-                pass
-
-        # Plain fallback query
-        if len(words_list) < 3:
-            gen_r = collection.query.near_text(query=query, limit=8,
-                                               return_properties=["word", "kanji", "meaning", "confidence"])
-            for obj in gen_r.objects:
-                w = obj.properties.get("word", "")
-                if w and not any(x["word"] == w for x in words_list):
-                    words_list.append({k: obj.properties.get(k, "") for k in ["word", "kanji", "meaning", "confidence"]})
-                if len(words_list) >= 8:
-                    break
-        client.close()
-    except Exception:
-        traceback.print_exc()
-
-    if not words_list:
-        words_list = [
-            {"word": "たべる", "kanji": "食べる", "meaning": "to eat", "confidence": 100},
-            {"word": "のむ",   "kanji": "飲む",   "meaning": "to drink", "confidence": 120},
-            {"word": "かう",   "kanji": "買う",   "meaning": "to buy", "confidence": 90},
-            {"word": "がっこう","kanji": "学校",  "meaning": "school",  "confidence": 80},
-            {"word": "ともだち","kanji": "友達",  "meaning": "friend",  "confidence": 150}
-        ]
-    words_list = words_list[:8]
-
-    # ── 2. Grammar from Firebase (learned + unlearned with confidence) ────────
-    learned_patterns  = []  # [{id, pattern, meaning, confidence}]
-    unlearned_patterns = []
-
-    grammar_json_path = os.path.join(os.path.dirname(__file__), "..", "src", "Components", "Grammar.json")
-    all_static_grammar = []
-    if os.path.exists(grammar_json_path):
-        with open(grammar_json_path, "r", encoding="utf-8") as f:
-            all_static_grammar = json.load(f)
-
-    try:
-        resp = requests.get(f"{firebase_url}/{user_id}/grammar.json", timeout=5)
-        if resp.status_code == 200 and resp.json():
-            g_data = resp.json()
-            learned_ids  = set(g_data.get("GrammarLearned", []))
-            conf_map     = g_data.get("grammarConfidence", {})
-            custom_list  = g_data.get("customPatterns", [])
-
-            for item in all_static_grammar:
-                gid = item.get("id", "")
-                entry = {
-                    "id":       gid,
-                    "pattern":  item.get("pattern", ""),
-                    "meaning":  item.get("meaning", ""),
-                    "level":    item.get("level", "N5"),
-                    "confidence": conf_map.get(gid, 0)
-                }
-                if gid in learned_ids:
-                    learned_patterns.append(entry)
-                else:
-                    unlearned_patterns.append(entry)
-
-            for c in custom_list:
-                gid = c.get("id", "")
-                entry = {
-                    "id":       gid,
-                    "pattern":  c.get("pattern", ""),
-                    "meaning":  c.get("meaning", ""),
-                    "level":    c.get("level", "N5"),
-                    "confidence": conf_map.get(gid, 0)
-                }
-                learned_patterns.append(entry)
-    except Exception:
-        pass
-
-    # Filter by JLPT level
-    def level_ok(e):
-        lvl = e.get("level", "N5")
-        lvl_order = {"N5": 0, "N4": 1, "N3": 2, "N2": 3, "N1": 4}
-        target = lvl_order.get(level, 0)
-        item_lvl = lvl_order.get(lvl, 0)
-        return item_lvl <= target + 1
-
-    learned_patterns  = [e for e in learned_patterns  if level_ok(e)]
-    unlearned_patterns = [e for e in unlearned_patterns if level_ok(e)]
-
-    # Pick 2-3 learned + 1-2 unlearned for the dialogue
-    import random
-    random.shuffle(learned_patterns)
-    random.shuffle(unlearned_patterns)
-    selected_learned   = learned_patterns[:3]
-    selected_unlearned = unlearned_patterns[:2]
-    all_selected_grammar = selected_learned + selected_unlearned
-
-    # Fallback grammar if user has none
-    if not all_selected_grammar:
-        fallback = [
-            {"id": "fb-1", "pattern": "〜たいです",         "meaning": "want to do",           "confidence": 0},
-            {"id": "fb-2", "pattern": "〜てください",        "meaning": "please do",            "confidence": 0},
-            {"id": "fb-3", "pattern": "〜なければなりません", "meaning": "must do",              "confidence": 0},
-            {"id": "fb-4", "pattern": "〜てもいいです",      "meaning": "it is okay to do",     "confidence": 0},
-            {"id": "fb-5", "pattern": "〜ませんか",          "meaning": "shall we / won't you", "confidence": 0},
-        ]
-        all_selected_grammar = fallback[:3]
-        selected_unlearned   = fallback[3:]
-
-    # ── 3. Build prompt ───────────────────────────────────────────────────────
-    formatted_words   = "\n".join([f"- {w['word']} ({w.get('kanji','') or w['word']}): {w['meaning']}" for w in words_list])
-    fmt_g_learned     = "\n".join([f"  • {g['pattern']} — {g['meaning']} [confidence: {g['confidence']}]" for g in selected_learned]) or "  (none yet)"
-    fmt_g_unlearned   = "\n".join([f"  • {g['pattern']} — {g['meaning']}" for g in selected_unlearned]) or "  (none yet)"
-
-    topic_map = {
-        "N5": "everyday life — going somewhere together, shopping, schedules",
-        "N4": "workplace or school — meetings, plans, problems to solve",
-        "N3": "social situations — opinions, news events, advice-giving"
-    }
-    topic = topic_map.get(level, topic_map["N5"])
-
-    prompt = f"""You are an expert Japanese language exam author writing a realistic {level} JLPT 聴解 (Listening Comprehension) practice question.
-
-TOPIC AREA: {topic}
-
-VOCABULARY to weave naturally into the conversation (use 4-6 of these):
-{formatted_words}
-
-GRAMMAR PATTERNS the student has ALREADY LEARNED (prioritise using these — they need reinforcement):
-{fmt_g_learned}
-
-GRAMMAR PATTERNS the student has NOT YET LEARNED (introduce 1 of these naturally so they encounter it):
-{fmt_g_unlearned}
-
-REQUIREMENTS:
-- Write a NATURAL, flowing conversation of EXACTLY 8–10 turns alternating between 男の人 and 女の人.
-- The speakers must sound like real people, not a textbook. Include filler words (あ、そうですか、えーと、ちょっと), hesitations, short reactions.
-- The vocabulary and grammar must fit {level} level perfectly.
-- Include at least ONE grammar pattern from the learned list AND one from the unlearned list.
-- End with a clear question that tests comprehension (who, what, when, where, why, how).
-- Write exactly 4 answer options — only ONE is correct; the others are plausible but wrong.
-- Return ONLY a single valid JSON object. No markdown, no code fences.
-
-JSON structure (follow EXACTLY):
-{{
-  "situation": "Situation sentence in Japanese",
-  "question": "Question sentence in Japanese",
-  "dialogue": [
-    {{"speaker": "男の人", "japanese": "...", "reading": "...", "english": "..."}},
-    {{"speaker": "女の人", "japanese": "...", "reading": "...", "english": "..."}}
-  ],
-  "options": ["Option A (English hint)", "Option B", "Option C", "Option D"],
-  "correct_option": 0,
-  "explanation": "1-2 sentences explaining the correct answer using evidence from the dialogue.",
-  "grammar_ids_used": {json.dumps([g['id'] for g in all_selected_grammar])},
-  "grammar_used": "pattern label string"
-}}"""
-
-    exercise = call_gemini(prompt, max_tokens=1500)
-
-    # Fallback
-    if not exercise or not exercise.get("dialogue") or len(exercise.get("dialogue", [])) < 4:
-        exercise = {
-            "situation": "男の人と女の人が話しています。",
-            "question": "男の人はこれから何をしますか。",
-            "dialogue": [
-                {"speaker": "男の人", "japanese": "あ、田中さん。今日の午後、図書館で一緒に勉強しませんか。", "reading": "あ、たなかさん。きょうの ごご、としょかんで いっしょに べんきょうしませんか。", "english": "Oh, Tanaka-san. Would you like to study together at the library this afternoon?"},
-                {"speaker": "女の人", "japanese": "あ、すみません。今日はちょっと難しいんですが…", "reading": "あ、すみません。きょうは ちょっと むずかしいんですが…", "english": "Ah, sorry. Today is a little difficult for me..."},
-                {"speaker": "男の人", "japanese": "そうですか。どうしてですか。", "reading": "そうですか。どうして ですか。", "english": "I see. Why is that?"},
-                {"speaker": "女の人", "japanese": "午後三時から病院の予約があるので、行かなければなりません。", "reading": "ごご さんじから びょういんの よやくが あるので、いかなければ なりません。", "english": "I have a hospital appointment from 3 PM, so I must go."},
-                {"speaker": "男の人", "japanese": "大丈夫ですか。体の具合が悪いですか。", "reading": "だいじょうぶ ですか。からだの ぐあいが わるい ですか。", "english": "Are you okay? Are you feeling unwell?"},
-                {"speaker": "女の人", "japanese": "ええ、昨日から少し頭が痛くて。明日なら大丈夫ですよ。", "reading": "ええ、きのうから すこし あたまが いたくて。あしたなら だいじょうぶ ですよ。", "english": "Yes, I've had a slight headache since yesterday. Tomorrow would be fine."},
-                {"speaker": "男の人", "japanese": "わかりました。じゃ、明日の午後にしましょう。お大事に。", "reading": "わかりました。じゃ、あしたの ごごに しましょう。おだいじに。", "english": "Understood. Let's make it tomorrow afternoon then. Take care."},
-                {"speaker": "女の人", "japanese": "ありがとうございます。また連絡しますね。", "reading": "ありがとう ございます。また れんらく しますね。", "english": "Thank you. I'll contact you again."}
-            ],
-            "options": [
-                "病院へ行く (Go to the hospital)",
-                "図書館で一人で勉強する (Study alone at the library)",
-                "女の人と図書館へ行く (Go to the library with the woman)",
-                "家に帰って寝る (Go home and sleep)"
-            ],
-            "correct_option": 1,
-            "explanation": "The woman cannot go today due to a hospital appointment, so the man will study alone at the library today and they plan together for tomorrow.",
-            "grammar_ids_used": [g["id"] for g in all_selected_grammar],
-            "grammar_used": "〜なければなりません / 〜ませんか"
-        }
-
-    # ── 4. SSML Audio via Google Cloud TTS ───────────────────────────────────
-    # Build SSML with breaks between speakers for clarity
-    ssml_parts = ['<speak>']
-    if exercise.get("situation"):
-        ssml_parts.append(f'<s>{exercise["situation"]}</s><break time="1200ms"/>')
-    for turn in exercise.get("dialogue", []):
-        jp = turn.get("japanese", "")
-        ssml_parts.append(f'<s>{jp}</s><break time="900ms"/>')
-    if exercise.get("question"):
-        ssml_parts.append(f'<break time="1500ms"/><s>質問。{exercise["question"]}</s>')
-    ssml_parts.append('</speak>')
-    ssml_text = "".join(ssml_parts)
-
-    audio_b64 = fetch_tts_audio(ssml_text, api_key, rate=0.82) if api_key else ""
-
-    return jsonify({
-        "status":          "success",
-        "audio":           audio_b64,
-        "situation":       exercise.get("situation", ""),
-        "question":        exercise.get("question", ""),
-        "dialogue":        exercise.get("dialogue", []),
-        "options":         exercise.get("options", []),
-        "correct_option":  exercise.get("correct_option", 0),
-        "explanation":     exercise.get("explanation", ""),
-        "grammar_ids_used":exercise.get("grammar_ids_used", [g["id"] for g in all_selected_grammar]),
-        "grammar_used":    exercise.get("grammar_used", ""),
-    })
 
 
 # ── Nihongo Naka Ni — daily English→Japanese translation passage ───────────
@@ -864,7 +664,6 @@ KOKORO_JAPANESE_VOICES = {
 }
 
 @app.route("/api/tts/kokoro", methods=["POST"])
-@app.route("/api/tts/luvvoice", methods=["POST"])
 def kokoro_tts():
     data = request.get_json() or {}
     text = str(data.get("text", "")).strip()

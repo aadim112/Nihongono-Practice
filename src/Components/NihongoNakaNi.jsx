@@ -381,7 +381,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
               ) {
                 try {
                   mediaSource.endOfStream();
-                } catch {}
+                } catch { }
                 setAudioStreaming(false);
               }
             };
@@ -395,7 +395,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
               ) {
                 try {
                   sourceBuffer.appendBuffer(queue.shift());
-                } catch {}
+                } catch { }
               } else {
                 finishStreamIfReady();
               }
@@ -405,7 +405,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
               if (!playStarted && audioElRef.current && !controller.signal.aborted) {
                 playStarted = true;
                 audioElRef.current.playbackRate = 1.0;
-                audioElRef.current.play().catch(() => {});
+                audioElRef.current.play().catch(() => { });
               }
               flushQueue();
             });
@@ -416,7 +416,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
                 if (controller.signal.aborted) {
                   try {
                     await reader.cancel();
-                  } catch {}
+                  } catch { }
                   break;
                 }
                 const { done, value } = await reader.read();
@@ -456,7 +456,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
         setTimeout(() => {
           if (audioElRef.current && !controller.signal.aborted) {
             audioElRef.current.playbackRate = 1.0;
-            audioElRef.current.play().catch(() => {});
+            audioElRef.current.play().catch(() => { });
           }
         }, 80);
       }

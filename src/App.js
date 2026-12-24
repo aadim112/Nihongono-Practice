@@ -66,7 +66,7 @@ function App() {
     setIsAuthenticated(false);
   };
 
-  const [activeTab, setActiveTab] = useState(1); // 1: Vocab, 2: Grammar, 3: Listening
+  const [activeTab, setActiveTab] = useState(1); // 1: Vocab, 2: Grammar, 3: 試験, 4: 日本語で, 5: Kanji
 
   if (!isAuthenticated) {
     return <LoginGate onSuccess={handleLoginSuccess} />;
