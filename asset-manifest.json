@@ -1,18 +1,18 @@
 {
   "files": {
-    "main.css": "/Nihongono-Practice/static/css/main.c79382e5.css",
-    "main.js": "/Nihongono-Practice/static/js/main.8ac28d57.js",
+    "main.css": "/Nihongono-Practice/static/css/main.f919e138.css",
+    "main.js": "/Nihongono-Practice/static/js/main.b21c48b1.js",
     "static/js/453.31eb9d1a.chunk.js": "/Nihongono-Practice/static/js/453.31eb9d1a.chunk.js",
     "static/media/banner3.jpg": "/Nihongono-Practice/static/media/banner3.39b2e7345c8fb03f4e88.jpg",
     "static/media/banner2.jpg": "/Nihongono-Practice/static/media/banner2.1494426ed3175eabba7b.jpg",
     "static/media/banner1.jpg": "/Nihongono-Practice/static/media/banner1.1241207fa1d95d47ea5c.jpg",
     "index.html": "/Nihongono-Practice/index.html",
-    "main.c79382e5.css.map": "/Nihongono-Practice/static/css/main.c79382e5.css.map",
-    "main.8ac28d57.js.map": "/Nihongono-Practice/static/js/main.8ac28d57.js.map",
+    "main.f919e138.css.map": "/Nihongono-Practice/static/css/main.f919e138.css.map",
+    "main.b21c48b1.js.map": "/Nihongono-Practice/static/js/main.b21c48b1.js.map",
     "453.31eb9d1a.chunk.js.map": "/Nihongono-Practice/static/js/453.31eb9d1a.chunk.js.map"
   },
   "entrypoints": [
-    "static/css/main.c79382e5.css",
-    "static/js/main.8ac28d57.js"
+    "static/css/main.f919e138.css",
+    "static/js/main.b21c48b1.js"
   ]
 }
