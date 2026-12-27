@@ -52,6 +52,14 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
     const [editingMeaningInput, setEditingMeaningInput] = useState('');
     const [isSavingMeaning, setIsSavingMeaning] = useState(false);
 
+    // Print vocab modal state
+    const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+    const [printSourceType, setPrintSourceType] = useState('LEVEL'); // 'LEVEL' | 'GROUP'
+    const [printLevel, setPrintLevel] = useState('ALL'); // 'ALL' | 'N5' | 'N4' | 'N3'
+    const [printGroupId, setPrintGroupId] = useState('');
+    const [printRangeFrom, setPrintRangeFrom] = useState(1);
+    const [printRangeTo, setPrintRangeTo] = useState(20);
+
     const revisionSessionRef = useRef({ sig: '', remainingIds: [], asked: new Set() });
     const revisionAutoStartedRef = useRef(false);
     const revisionPickInFlightRef = useRef(false);
@@ -451,6 +459,159 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
         } catch (err) {
             console.error('Failed to remove word from group:', err);
         }
+    };
+
+    const printCandidateWords = useMemo(() => {
+        let base = uploadedWord || [];
+        if (printSourceType === 'GROUP') {
+            const grp = vocabGroups.find(g => g.id === printGroupId);
+            if (!grp) return [];
+            const keySet = new Set(grp.wordKeys || []);
+            base = base.filter(w => keySet.has(vocabIdentityKey(w)));
+        } else if (printLevel !== 'ALL') {
+            base = base.filter(w => (w.level || selectedLevel || 'N5').toUpperCase() === printLevel.toUpperCase());
+        }
+        return [...base]
+            .filter(w => w && w.word)
+            .sort((a, b) => getWordConfidence(a) - getWordConfidence(b));
+    }, [uploadedWord, printSourceType, printLevel, printGroupId, vocabGroups, selectedLevel]);
+
+    const normalizedPrintRange = useMemo(() => {
+        const total = printCandidateWords.length;
+        if (total === 0) return { start: 0, end: 0, items: [] };
+        const rawFrom = Math.max(1, Number(printRangeFrom) || 1);
+        const rawTo = Math.max(rawFrom, Number(printRangeTo) || total);
+        const start = Math.min(rawFrom, total);
+        const end = Math.min(rawTo, total);
+        return {
+            start,
+            end,
+            items: printCandidateWords.slice(start - 1, end),
+        };
+    }, [printCandidateWords, printRangeFrom, printRangeTo]);
+
+    const openPrintModal = () => {
+        if (activeListGroup) {
+            setPrintSourceType('GROUP');
+            setPrintGroupId(activeListGroup.id);
+        } else {
+            setPrintSourceType('LEVEL');
+            setPrintLevel(listLevelFilter || 'ALL');
+            setPrintGroupId(vocabGroups[0]?.id || '');
+        }
+        const initialCount = (activeListGroup
+            ? uploadedWord.filter(w => (activeListGroup.wordKeys || []).includes(vocabIdentityKey(w)))
+            : listLevelFilter === 'ALL'
+                ? uploadedWord
+                : uploadedWord.filter(w => (w.level || selectedLevel || 'N5').toUpperCase() === listLevelFilter.toUpperCase())
+        ).length;
+        setPrintRangeFrom(1);
+        setPrintRangeTo(initialCount > 0 ? Math.min(20, initialCount) : 1);
+        setIsPrintModalOpen(true);
+    };
+
+    const escapeHtml = (str) => String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const handlePrintVocab = () => {
+        const { start, end, items } = normalizedPrintRange;
+        if (items.length === 0) return;
+
+        const sourceLabel = printSourceType === 'GROUP'
+            ? `Group: ${vocabGroups.find(g => g.id === printGroupId)?.name || 'Selected Group'}`
+            : `Level: ${printLevel}`;
+
+        const cardsHtml = items
+            .map((w, idx) => `
+                <div class="print-item">
+                    <span class="print-num">${start + idx}.</span>
+                    <span class="WordCardMain">${escapeHtml(w.word)}</span>
+                </div>
+            `)
+            .join('');
+
+        const printWin = window.open('', '_blank', 'width=860,height=680');
+        if (!printWin) {
+            alert('Please allow pop-ups to print your vocabulary list.');
+            return;
+        }
+
+        printWin.document.write(`<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>Vocabulary Print (${escapeHtml(sourceLabel)} | ${start}-${end})</title>
+  <style>
+    body {
+      font-family: "Hiragino Sans", "Yu Gothic", "Meiryo", -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 28px;
+      color: #111827;
+    }
+    .print-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 2px solid #111827;
+      padding-bottom: 10px;
+      margin-bottom: 20px;
+    }
+    .print-title {
+      font-size: 20px;
+      font-weight: 800;
+      margin: 0;
+    }
+    .print-meta {
+      font-size: 13px;
+      color: #4b5563;
+      font-weight: 600;
+    }
+    .print-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px 20px;
+    }
+    .print-item {
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      break-inside: avoid;
+    }
+    .print-num {
+      font-size: 12px;
+      font-weight: 700;
+      color: #6b7280;
+      min-width: 22px;
+    }
+    .WordCardMain {
+      font-size: 20px;
+      font-weight: 800;
+      color: #111827;
+    }
+    @media print {
+      body { margin: 14mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-header">
+    <h1 class="print-title">語彙 Vocabulary Print</h1>
+    <div class="print-meta">${escapeHtml(sourceLabel)} &middot; Words ${start}–${end} (${items.length})</div>
+  </div>
+  <div class="print-grid">${cardsHtml}</div>
+</body>
+</html>`);
+        printWin.document.close();
+        printWin.focus();
+        setTimeout(() => {
+            printWin.print();
+        }, 250);
     };
 
     const handleAddCustomVocab = async (e) => {
@@ -1633,6 +1794,154 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                     </div>
                 )}
 
+                {/* Print Vocab Modal */}
+                {isPrintModalOpen && (
+                    <div className="WordPickerOverlay" onClick={(e) => { if (e.target === e.currentTarget) setIsPrintModalOpen(false); }}>
+                        <div className="WordPickerPanel GroupModalPanel PrintModalPanel">
+                            <div className="WordPickerHeader">
+                                <span className="WordPickerTitle">🖨 Print Vocabulary (WordCardMain)</span>
+                                <button
+                                    type="button"
+                                    className="WordPickerClose"
+                                    onClick={() => setIsPrintModalOpen(false)}
+                                    aria-label="Close print dialog"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+
+                            <div className="GroupModalBody">
+                                <div className="PrintSourceRow">
+                                    <div className="PrintSourceTabs">
+                                        <button
+                                            type="button"
+                                            className={`LevelFilterChip ${printSourceType === 'LEVEL' ? 'active' : ''}`}
+                                            onClick={() => setPrintSourceType('LEVEL')}
+                                        >
+                                            By Level
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`LevelFilterChip ${printSourceType === 'GROUP' ? 'active' : ''}`}
+                                            onClick={() => {
+                                                setPrintSourceType('GROUP');
+                                                if (!printGroupId && vocabGroups.length > 0) {
+                                                    setPrintGroupId(vocabGroups[0].id);
+                                                }
+                                            }}
+                                            disabled={vocabGroups.length === 0}
+                                        >
+                                            By Group
+                                        </button>
+                                    </div>
+
+                                    {printSourceType === 'LEVEL' ? (
+                                        <div className="PrintLevelRow">
+                                            {['ALL', 'N5', 'N4', 'N3'].map(lvl => (
+                                                <button
+                                                    key={lvl}
+                                                    type="button"
+                                                    className={`LevelFilterChip ${printLevel === lvl ? 'active' : ''}`}
+                                                    onClick={() => setPrintLevel(lvl)}
+                                                >
+                                                    {lvl}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <select
+                                            className="RevisionGroupSelect PrintGroupSelect"
+                                            value={printGroupId}
+                                            onChange={(e) => setPrintGroupId(e.target.value)}
+                                        >
+                                            {vocabGroups.map(g => (
+                                                <option key={g.id} value={g.id}>
+                                                    {g.name} ({getGroupWordCount(g)} words)
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+                                </div>
+
+                                <div className="PrintRangeRow">
+                                    <label className="PrintRangeField">
+                                        <span>From #</span>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={Math.max(1, printCandidateWords.length)}
+                                            className="VocabInputField PrintRangeInput"
+                                            value={printRangeFrom}
+                                            onChange={(e) => setPrintRangeFrom(e.target.value)}
+                                        />
+                                    </label>
+                                    <label className="PrintRangeField">
+                                        <span>To #</span>
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={Math.max(1, printCandidateWords.length)}
+                                            className="VocabInputField PrintRangeInput"
+                                            value={printRangeTo}
+                                            onChange={(e) => setPrintRangeTo(e.target.value)}
+                                        />
+                                    </label>
+                                    <button
+                                        type="button"
+                                        className="GroupBulkBtn PrintAllBtn"
+                                        onClick={() => {
+                                            setPrintRangeFrom(1);
+                                            setPrintRangeTo(Math.max(1, printCandidateWords.length));
+                                        }}
+                                        disabled={printCandidateWords.length === 0}
+                                    >
+                                        All ({printCandidateWords.length})
+                                    </button>
+                                </div>
+
+                                <div className="GroupModalSummary">
+                                    <span>
+                                        Printing <strong>{normalizedPrintRange.items.length}</strong> word{normalizedPrintRange.items.length === 1 ? '' : 's'}
+                                        {normalizedPrintRange.items.length > 0 && ` (#${normalizedPrintRange.start}–#${normalizedPrintRange.end})`}
+                                    </span>
+                                    <span className="GroupModalSummaryHint">{printCandidateWords.length} available</span>
+                                </div>
+
+                                <div className="PrintPreviewGrid">
+                                    {normalizedPrintRange.items.length === 0 ? (
+                                        <div className="GroupModalEmpty">No vocabulary words match this selection.</div>
+                                    ) : (
+                                        normalizedPrintRange.items.map((w, idx) => (
+                                            <div key={`${w.word}-${w.kanji}-${idx}`} className="PrintPreviewChip">
+                                                <span className="PrintPreviewNum">{normalizedPrintRange.start + idx}.</span>
+                                                <span className="WordCardMain">{w.word}</span>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+
+                                <div className="GroupModalFooter">
+                                    <button
+                                        type="button"
+                                        className="GroupCancelBtn"
+                                        onClick={() => setIsPrintModalOpen(false)}
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="WordPickerDone GroupSaveBtn"
+                                        onClick={handlePrintVocab}
+                                        disabled={normalizedPrintRange.items.length === 0}
+                                    >
+                                        🖨 Print {normalizedPrintRange.items.length} Word{normalizedPrintRange.items.length === 1 ? '' : 's'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 <div className='VocabInputCard'>
                     <h3 className='VocabInputCardTitle'>Add New Japanese Word</h3>
                     
@@ -1688,6 +1997,15 @@ const VocabSection = ({user, userName, users = [], selectedLevel = 'N5'}) => {
                             }}
                         >
                             {showCustomVocabForm ? '✕ Close Custom Form' : '+ Add Custom Vocab'}
+                        </button>
+                        <button
+                            type='button'
+                            className='ModeToggleBtn'
+                            onClick={openPrintModal}
+                            disabled={uploadedWord.length === 0}
+                            title='Print WordCardMain for a selected range and level or group'
+                        >
+                            🖨 Print Vocab
                         </button>
                     </div>
 

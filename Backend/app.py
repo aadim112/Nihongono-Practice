@@ -391,7 +391,10 @@ def nihongo_naka_ni_generate():
         except Exception:
             pass
 
-    # ── 2. Load learned grammar from Firebase + Grammar.json ─────────────
+    # ── 2. Load selected grammar & vocab (from request or Firebase selection) ─
+    supplied_g = data.get("selected_grammar")
+    supplied_v = data.get("selected_vocab")
+
     grammar_json_path = os.path.join(
         os.path.dirname(__file__), "..", "src", "Components", "Grammar.json")
     all_static_grammar = []
@@ -403,30 +406,81 @@ def nihongo_naka_ni_generate():
             pass
 
     learned_grammar = []
-    try:
-        gr = requests.get(f"{firebase_url}/{user_id}/grammar.json", timeout=5)
-        if gr.status_code == 200 and gr.json():
-            gd = gr.json()
-            learned_ids = set(gd.get("GrammarLearned", []))
-            for item in all_static_grammar:
-                if item.get("id") in learned_ids:
-                    learned_grammar.append({
-                        "id": item.get("id"),
-                        "pattern": item.get("pattern"),
-                        "meaning": item.get("meaning"),
-                        "level": item.get("level", "N5")
-                    })
-            for c in gd.get("customPatterns", []):
+    if isinstance(supplied_g, list) and len(supplied_g) > 0:
+        for item in supplied_g:
+            if isinstance(item, dict) and item.get("pattern"):
                 learned_grammar.append({
-                    "id": c.get("id", "custom"),
-                    "pattern": c.get("pattern", ""),
-                    "meaning": c.get("meaning", ""),
-                    "level": level
+                    "id": item.get("id", "selected"),
+                    "pattern": item.get("pattern", ""),
+                    "meaning": item.get("meaning", ""),
+                    "level": item.get("level", level),
                 })
-    except Exception as ge:
-        print(f"Error fetching grammar from Firebase: {ge}")
 
-    # Fallback to static grammar if user has no learned patterns yet
+    learned_vocab = []
+    if isinstance(supplied_v, list) and len(supplied_v) > 0:
+        for w in supplied_v:
+            if isinstance(w, dict) and (w.get("word") or w.get("kanji")):
+                learned_vocab.append({
+                    "word": w.get("word", ""),
+                    "kanji": w.get("kanji") or w.get("word", ""),
+                    "meaning": w.get("meaning", ""),
+                    "level": w.get("level", level),
+                    "confidence": w.get("confidence", 0),
+                })
+
+    # If client didn't pass selections directly, check saved Firebase selection
+    if not learned_grammar or not learned_vocab:
+        try:
+            sel_resp = requests.get(f"{firebase_url}/{user_id}/nihongoNakaNi/selection.json", timeout=5)
+            if sel_resp.status_code == 200 and sel_resp.json():
+                sel_data = sel_resp.json()
+                if not learned_grammar:
+                    for item in (sel_data.get("grammarItems") or []):
+                        if isinstance(item, dict) and item.get("pattern"):
+                            learned_grammar.append({
+                                "id": item.get("id", "selected"),
+                                "pattern": item.get("pattern", ""),
+                                "meaning": item.get("meaning", ""),
+                                "level": item.get("level", level),
+                            })
+                if not learned_vocab:
+                    for w in (sel_data.get("vocabItems") or []):
+                        if isinstance(w, dict) and (w.get("word") or w.get("kanji")):
+                            learned_vocab.append({
+                                "word": w.get("word", ""),
+                                "kanji": w.get("kanji") or w.get("word", ""),
+                                "meaning": w.get("meaning", ""),
+                                "level": w.get("level", level),
+                                "confidence": w.get("confidence", 0),
+                            })
+        except Exception as se:
+            print(f"Error fetching saved selection from Firebase: {se}")
+
+    if not learned_grammar:
+        try:
+            gr = requests.get(f"{firebase_url}/{user_id}/grammar.json", timeout=5)
+            if gr.status_code == 200 and gr.json():
+                gd = gr.json()
+                learned_ids = set(gd.get("GrammarLearned", []))
+                for item in all_static_grammar:
+                    if item.get("id") in learned_ids:
+                        learned_grammar.append({
+                            "id": item.get("id"),
+                            "pattern": item.get("pattern"),
+                            "meaning": item.get("meaning"),
+                            "level": item.get("level", "N5")
+                        })
+                for c in (gd.get("customPatterns") or []):
+                    if isinstance(c, dict) and c.get("pattern"):
+                        learned_grammar.append({
+                            "id": c.get("id", "custom"),
+                            "pattern": c.get("pattern", ""),
+                            "meaning": c.get("meaning", ""),
+                            "level": c.get("level", level)
+                        })
+        except Exception as ge:
+            print(f"Error fetching grammar from Firebase: {ge}")
+
     if not learned_grammar:
         for item in all_static_grammar:
             if item.get("level", "N5") == level:
@@ -437,57 +491,45 @@ def nihongo_naka_ni_generate():
                     "level": item.get("level", "N5")
                 })
 
-    # ── 3. Load learned vocab from Firebase ───────────────────────────────
-    learned_vocab = []
-    try:
-        # Check {user_id}/vocab/words.json first, then {user_id}/words.json
-        vw_resp = requests.get(f"{firebase_url}/{user_id}/vocab/words.json", timeout=6)
-        raw_words = vw_resp.json() if vw_resp.status_code == 200 else None
-        if not raw_words:
-            w_resp = requests.get(f"{firebase_url}/{user_id}/words.json", timeout=6)
-            raw_words = w_resp.json() if w_resp.status_code == 200 else None
-
-        if isinstance(raw_words, dict):
-            raw_words = list(raw_words.values())
-        if isinstance(raw_words, list):
-            for w in raw_words:
-                if isinstance(w, dict) and (w.get("word") or w.get("kanji")):
-                    learned_vocab.append({
-                        "word": w.get("word", ""),
-                        "kanji": w.get("kanji") or w.get("word", ""),
-                        "meaning": w.get("meaning", ""),
-                        "level": w.get("level", "N5"),
-                        "confidence": w.get("confidence", 0)
-                    })
-    except Exception as ve:
-        print(f"Error fetching vocab from Firebase: {ve}")
-
-    # Fallback to Weaviate if Firebase vocab was not found
     if not learned_vocab:
         try:
-            wc = get_weaviate_client()
-            col = wc.collections.get("JapaneseVocab")
-            hf = Filter.by_property("confidence").greater_or_equal(100)
-            hr = col.query.fetch_objects(filters=hf, limit=30, return_properties=["word", "kanji", "meaning"])
-            for obj in hr.objects:
-                m = obj.properties.get("meaning", "")
-                k = obj.properties.get("kanji", "") or obj.properties.get("word", "")
-                if m:
-                    learned_vocab.append({"word": obj.properties.get("word", ""), "kanji": k, "meaning": m, "level": level})
-            wc.close()
-        except Exception:
-            pass
+            vw_resp = requests.get(f"{firebase_url}/{user_id}/vocab/words.json", timeout=6)
+            raw_words = vw_resp.json() if vw_resp.status_code == 200 else None
+            if not raw_words:
+                w_resp = requests.get(f"{firebase_url}/{user_id}/words.json", timeout=6)
+                raw_words = w_resp.json() if w_resp.status_code == 200 else None
+
+            if isinstance(raw_words, dict):
+                raw_words = list(raw_words.values())
+            if isinstance(raw_words, list):
+                for w in raw_words:
+                    if isinstance(w, dict) and (w.get("word") or w.get("kanji")):
+                        learned_vocab.append({
+                            "word": w.get("word", ""),
+                            "kanji": w.get("kanji") or w.get("word", ""),
+                            "meaning": w.get("meaning", ""),
+                            "level": w.get("level", "N5"),
+                            "confidence": w.get("confidence", 0)
+                        })
+        except Exception as ve:
+            print(f"Error fetching vocab from Firebase: {ve}")
+
+    using_explicit_selection = bool((isinstance(supplied_g, list) and len(supplied_g) > 0) or (isinstance(supplied_v, list) and len(supplied_v) > 0))
 
     # ── 4. Sample grammar & vocab for the passage ─────────────────────────
-    # Filter grammar by level if possible, else take all learned
-    filtered_grammar = [g for g in learned_grammar if g.get("level", "N5") <= level] or learned_grammar
-    _rnd.shuffle(filtered_grammar)
-    sel_g = filtered_grammar[:8]
+    if using_explicit_selection and learned_grammar:
+        sel_g = learned_grammar[:20]
+    else:
+        filtered_grammar = [g for g in learned_grammar if g.get("level", "N5") <= level] or learned_grammar
+        _rnd.shuffle(filtered_grammar)
+        sel_g = filtered_grammar[:8]
 
-    # Filter vocab by level or confidence
-    filtered_vocab = [v for v in learned_vocab if not v.get("level") or v.get("level") == level] or learned_vocab
-    _rnd.shuffle(filtered_vocab)
-    sel_v = filtered_vocab[:22]
+    if using_explicit_selection and learned_vocab:
+        sel_v = learned_vocab[:35]
+    else:
+        filtered_vocab = [v for v in learned_vocab if not v.get("level") or v.get("level") == level] or learned_vocab
+        _rnd.shuffle(filtered_vocab)
+        sel_v = filtered_vocab[:22]
 
     # Safety fallbacks
     if not sel_g:
@@ -534,26 +576,51 @@ def nihongo_naka_ni_generate():
     g_str = "; ".join(f"{g['pattern']} ({g['meaning']})" for g in sel_g)
     v_str = ", ".join(f"{v['kanji'] or v['word']} ({v['meaning'][:35]})" for v in sel_v)
 
-    prompt = f"""You are a native English writer and expert Japanese language teacher creating a realistic translation exercise for a JLPT {level} student.
+    import re as _re
+
+    def _strip_tts_tags(raw_jp):
+        cleaned = _re.sub(r'\[(?:pause|rate|baserate|voice):[^\]]+\]', '', str(raw_jp or ''), flags=_re.IGNORECASE)
+        cleaned = _re.sub(r'[ \t]+', ' ', cleaned)
+        cleaned = _re.sub(r'\n{3,}', '\n\n', cleaned)
+        return cleaned.strip()
+
+    prompt = f"""You are a native English writer and expert Japanese language teacher creating a realistic translation and expressive audio story exercise for a JLPT {level} student.
 
 SCENARIO / TOPIC:
 {scenario}
 
-AVAILABLE LEARNED GRAMMAR PATTERNS from student's profile:
+TARGET GRAMMAR PATTERNS selected by the student (incorporate these naturally):
 {g_str}
 
-AVAILABLE LEARNED VOCABULARY from student's profile:
+TARGET VOCABULARY selected by the student (incorporate these naturally):
 {v_str}
 
 TASK:
-Write a NATURAL, REALISTIC English short passage (160–220 words, 3 cohesive paragraphs separated by \\n\\n) that reads like a genuine real-life story, journal entry, or everyday experience — NOT a textbook exercise or generic template.
+In a SINGLE response, create:
+1. A NATURAL, REALISTIC English short passage (160–220 words, 3 cohesive paragraphs separated by \\n\\n) that reads like a genuine real-life story with natural dialogue quotes where fitting — NOT a generic template.
+2. Its natural, accurate Japanese reference translation WITH inline TTS expression control tags (`japanese_tagged`) formatted EXACTLY like this example:
+[baserate:0.95][voice:jf_gongitsune]
+昔、私は中学生でした。[pause:0.8s]
+毎日、学校で授業を受けて、[pause:0.3s]
+同級生と一緒に勉強していました。[pause:1.0s]
+駅の近くの通りで、[rate:1.1]どろぼうを見つけました！[pause:0.4s]
+そのどろぼうは、人のかばんを持って走っていました。[rate:1.0][pause:0.6s]
+私はびっくりして、友達に[pause:0.2s][voice:jf_alpha][rate:1.2]「どうしよう！」[rate:1.0][voice:jf_gongitsune]と言いました。[pause:0.5s]
+友達は[pause:0.2s][voice:jf_nezumi][rate:1.1]「なぜ警察を呼ばないの？」[rate:1.0][voice:jf_gongitsune]と言いました。[pause:0.7s]
+
+INLINE TTS TAG RULES (for `japanese_tagged`):
+- Allowed voices ONLY: `jf_alpha` (female), `jf_gongitsune` (female narrator), `jf_tebukuro` (female), `jf_nezumi` (male).
+- Start with `[baserate:0.95][voice:jf_gongitsune]`.
+- Use `[pause:0.2s]`–`[pause:1.2s]` for natural clause/sentence/paragraph pauses (always > 0 and <= 5.0s).
+- Use `[rate:0.85]`–`[rate:1.2]` for emotional/expressive pacing, returning to `[rate:1.0]` afterward.
+- Switch speaker voices inside quoted dialogue using `[voice:jf_alpha]`, `[voice:jf_nezumi]`, or `[voice:jf_tebukuro]`, then switch back to `[voice:jf_gongitsune]`.
+- Also include clean `japanese` text (exact same translation WITHOUT any `[...]` control tags).
 
 STRICT QUALITY RULES:
 1. Do NOT use the cliché "Yesterday morning I woke up early... At midday... In the evening..." template.
-2. Focus on ONE specific, believable real-life situation with concrete details (names, places, times, prices, feelings, small realistic obstacles or decisions).
-3. Only weave in grammar patterns and vocabulary from the lists above when they fit COMPLETELY naturally — do NOT force awkward or unnatural sentences just to fit a word. Aim for 4–6 grammar patterns and 8–14 vocabulary items.
-4. Provide a natural, accurate Japanese reference translation matching paragraph by paragraph (separated by \\n\\n) using natural, idiomatic {level}-appropriate Japanese.
-5. List only the grammar patterns and vocabulary words that were actually used.
+2. Focus on ONE believable real-life situation with concrete details and 1–2 short natural dialogue lines so multi-voice TTS sounds lively.
+3. Naturally incorporate as many of the student's selected grammar patterns and vocabulary items as fit smoothly.
+4. List only the grammar patterns and vocabulary words that were actually used.
 
 Return ONLY valid JSON (no markdown fences):
 {{
@@ -561,18 +628,19 @@ Return ONLY valid JSON (no markdown fences):
   "scenario": "{scenario}",
   "english": "Paragraph 1...\\n\\nParagraph 2...\\n\\nParagraph 3...",
   "japanese": "段落1...\\n\\n段落2...\\n\\n段落3...",
-  "grammar_used": ["pattern1", "pattern2", "pattern3"],
+  "japanese_tagged": "[baserate:0.95][voice:jf_gongitsune]\\n段落1...[pause:0.8s]\\n\\n...",
+  "grammar_used": ["pattern1", "pattern2"],
   "vocab_used": ["word1 (meaning)", "word2 (meaning)"]
 }}"""
 
     result = None
     if api_key:
         try:
-            result = call_gemini(prompt, max_tokens=2200)
+            result = call_gemini(prompt, max_tokens=3000)
         except Exception as ge:
             print(f"Gemini call error: {ge}")
 
-    # Realistic fallback pool if Gemini call failed
+    # Realistic fallback pool with inline TTS tags if Gemini call failed
     if not result or not result.get("english"):
         fallback_pool = [
             {
@@ -581,59 +649,45 @@ Return ONLY valid JSON (no markdown fences):
                 "english": (
                     "On Friday night, my friend Kenji sent me a message asking if we could leave earlier for our trip to Kamakura on Saturday. "
                     "At first I thought about taking the eight o'clock train, but I still had to buy my ticket and return a book to the library near the station. "
-                    "We agreed to meet by the south exit at nine instead, where there is a small bakery we both wanted to try.\n\n"
+                    "\"Let's meet at nine by the south exit,\" he wrote. \"There is a small bakery we both wanted to try.\"\n\n"
                     "The next morning, the weather turned cooler than the forecast had promised, so I packed a light jacket and an umbrella just in case. "
                     "On the train, Kenji showed me a map of a quiet temple that isn't usually crowded. "
-                    "Because we arrived before noon, we didn't have to wait in line at all and even had time to sit in the garden with warm green tea.\n\n"
+                    "\"We arrived right on time!\" I laughed when we saw there was no line at all, and we sat in the garden with warm green tea.\n\n"
                     "By the time we walked back toward the station, the clouds had finally cleared. "
                     "Kenji suggested visiting the beach next month when it gets warmer, and I thought that was a great idea. "
                     "Before heading home, we picked up a box of sweets for our families and promised to plan the next trip soon."
                 ),
-                "japanese": (
-                    "金曜日の夜、友達のけんじさんから、土曜日の鎌倉旅行にもう少し早く出発できないかというメッセージが届きました。"
-                    "最初は八時の電車に乗ろうと思いましたが、まだ切符を買っていなかったし、駅の近くの図書館に本を返さなければなりませんでした。"
-                    "それで、二人とも行ってみたかった小さなパン屋さんのある南口で、九時に会うことにしました。\n\n"
-                    "次の日の朝、天気予報より少し涼しくなっていたので、念のため薄い上着と傘を持って出かけました。"
-                    "電車の中で、けんじさんが普段あまり混んでいない静かなお寺の地図を見せてくれました。"
-                    "昼前に着いたおかげで、全く並ばずに済み、庭で温かい緑茶を飲みながらゆっくりする時間もありました。\n\n"
-                    "駅に向かって歩き始めた頃には、雲がすっかり晴れていました。"
-                    "けんじさんが、もっと暖かくなったら来月海に行こうと提案してくれて、とてもいいアイデアだと思いました。"
-                    "家に帰る前に家族へのお菓子を買って、また近いうちに次の旅行の計画を立てようと約束しました。"
-                ),
-            },
-            {
-                "title": "A Quiet Dinner at the Corner Café",
-                "scenario": "ordering dinner at a small neighborhood restaurant",
-                "english": (
-                    "After finishing work late on Tuesday, I was too tired to cook, so I stopped by a small café near my apartment that I had never visited before. "
-                    "Inside, there were only six tables, and jazz music was playing softly in the background. "
-                    "The owner handed me a handwritten menu and explained that the vegetable curry was the most popular dish in the evening.\n\n"
-                    "I asked if the curry was very spicy, and he smiled and said he could make it mild if I preferred. "
-                    "While waiting for my food, I noticed a shelf full of travel magazines and read an article about small towns in Hokkaido. "
-                    "When the meal arrived, it smelled wonderful and tasted just like something made at home.\n\n"
-                    "Before paying at the counter, I thanked the owner for the meal and asked what time the café opens on weekends. "
-                    "He told me they start serving coffee at ten in the morning, and that fresh cakes usually sell out by three. "
-                    "I left feeling much better than when I walked in, and I already plan to go back this Sunday."
-                ),
-                "japanese": (
-                    "火曜日の夜、仕事が遅く終わって料理をする元気がなかったので、アパートの近くにある行ったことのない小さなカフェに寄ってみました。"
-                    "店内にはテーブルが六つしかなく、静かなジャズが流れていました。"
-                    "店主さんが手書きのメニューを渡してくれて、夜は野菜カレーが一番人気だと説明してくれました。\n\n"
-                    "カレーがとても辛いか聞いてみると、店主さんは笑って、もしよければ甘口にできますよと言ってくれました。"
-                    "料理を待っている間、棚に旅行雑誌がたくさん並んでいるのに気づき、北海道の小さな町についての記事を読みました。"
-                    "カレーが運ばれてくると、とてもいい香りがして、まるで家で作ったような優しい味でした。\n\n"
-                    "レジでお金を払う前に、美味しかったとお礼を言って、週末は何時に開くのか聞いてみました。"
-                    "朝十時からコーヒーを出していて、手作りのケーキはたいてい三時頃に売り切れるそうです。"
-                    "店に入ったときよりずっと元気になって帰ることができ、今度の日曜日にもまた行こうと思っています。"
+                "japanese_tagged": (
+                    "[baserate:0.95][voice:jf_gongitsune]\n"
+                    "金曜日の夜、友達のけんじさんからメッセージが届きました。[pause:0.6s]\n"
+                    "最初は八時の電車に乗ろうと思いましたが、[pause:0.3s]切符を買って図書館に本を返さなければなりませんでした。[pause:0.7s]\n"
+                    "けんじさんは[pause:0.2s][voice:jf_nezumi][rate:1.05]「九時に南口で会おう。二人で行きたいパン屋さんがあるよ」[rate:1.0][voice:jf_gongitsune]と書いていました。[pause:1.0s]\n\n"
+                    "次の日の朝、天気予報より少し涼しくなっていたので、[pause:0.3s]薄い上着と傘を持って出かけました。[pause:0.6s]\n"
+                    "電車の中で、けんじさんが静かなお寺の地図を見せてくれました。[pause:0.5s]\n"
+                    "私は[pause:0.2s][voice:jf_alpha][rate:1.15]「ちょうどいい時間に着いたね！」[rate:1.0][voice:jf_gongitsune]と笑って、[pause:0.3s]庭で温かい緑茶を飲みました。[pause:1.0s]\n\n"
+                    "[rate:0.92]駅に向かって歩き始めた頃には、雲がすっかり晴れていました。[pause:0.7s]\n"
+                    "来月暖かくなったら、また海に行く計画を立てようと約束しました。[rate:1.0]"
                 ),
             },
         ]
         chosen = _rnd.choice(fallback_pool)
+        clean_jp = _strip_tts_tags(chosen["japanese_tagged"])
         result = {
-            **chosen,
+            "title": chosen["title"],
+            "scenario": chosen["scenario"],
+            "english": chosen["english"],
+            "japanese": clean_jp,
+            "japanese_tagged": chosen["japanese_tagged"],
             "grammar_used": [g["pattern"] for g in sel_g[:5]],
             "vocab_used": [f"{v['kanji']} ({v['meaning'][:25]})" for v in sel_v[:8]],
         }
+    else:
+        if result.get("japanese_tagged") and not result.get("japanese"):
+            result["japanese"] = _strip_tts_tags(result["japanese_tagged"])
+        elif result.get("japanese") and not result.get("japanese_tagged"):
+            result["japanese_tagged"] = f"[baserate:0.95][voice:jf_gongitsune]\n{result['japanese']}"
+        elif result.get("japanese"):
+            result["japanese"] = _strip_tts_tags(result["japanese"])
 
     # Attach metadata
     result.update({

@@ -9,6 +9,7 @@ import Kanji from './Components/Kanji';
 import GrammerSection from './Components/GrammerSection';
 import ExamSection from './Components/ExamSection';
 import NihongoNakaNi from './Components/NihongoNakaNi';
+import StudySelector from './Components/StudySelector';
 import LoginGate from './Components/LoginGate';
 import db from './Components/firebase';
 import { onValue, ref } from 'firebase/database';
@@ -66,7 +67,7 @@ function App() {
     setIsAuthenticated(false);
   };
 
-  const [activeTab, setActiveTab] = useState(1); // 1: Vocab, 2: Grammar, 3: 試験, 4: 日本語で, 5: Kanji
+  const [activeTab, setActiveTab] = useState(1); // 1: Vocab, 2: Grammar, 3: 試験, 4: 日本語で, 5: Kanji, 6: Study Selection
 
   if (!isAuthenticated) {
     return <LoginGate onSuccess={handleLoginSuccess} />;
@@ -168,6 +169,19 @@ function App() {
           </button>
 
           <button
+            className={`NavTabBtn ${activeTab === 6 ? 'active' : ''}`}
+            onClick={() => setActiveTab(6)}
+          >
+            <div className="NavBtnImageWrap" style={{ background: '#1e3a8a', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19 }}>
+              🎯
+            </div>
+            <div className="NavBtnLabel">
+              <span className="NavBtnMain">選択</span>
+              <span className="NavBtnSub">Pick Vocab/Grammar</span>
+            </div>
+          </button>
+
+          <button
             className={`NavTabBtn ${activeTab === 4 ? 'active' : ''}`}
             onClick={() => setActiveTab(4)}
           >
@@ -230,11 +244,20 @@ function App() {
                 user={user}
               />
             )}
+            {activeTab === 6 && (
+              <StudySelector
+                key={`${user}-${selectedLevel}-selector`}
+                user={user}
+                selectedLevel={selectedLevel}
+                onGoToNihongode={() => setActiveTab(4)}
+              />
+            )}
             {activeTab === 4 && (
               <NihongoNakaNi
                 key={`${user}-${selectedLevel}`}
                 user={user}
                 selectedLevel={selectedLevel}
+                onOpenSelector={() => setActiveTab(6)}
               />
             )}
             {activeTab === 5 && (
@@ -272,6 +295,14 @@ function App() {
         >
           <span className="BottomNavIcon">⛩️</span>
           <span className="BottomNavText">Grammar</span>
+        </button>
+
+        <button
+          className={`BottomNavTab ${activeTab === 6 ? 'active' : ''}`}
+          onClick={() => setActiveTab(6)}
+        >
+          <span className="BottomNavIcon">🎯</span>
+          <span className="BottomNavText">選択</span>
         </button>
 
         <button

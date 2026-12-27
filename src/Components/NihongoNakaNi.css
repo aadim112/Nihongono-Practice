@@ -819,3 +819,135 @@
   font-weight: 600;
   color: #166534;
 }
+
+/* ── Study Selection Bar, Streaming TTS Progress & Highlighting ── */
+.nnk-selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md, 12px);
+  background: var(--surface-card, #ffffff);
+  border: 1.5px solid var(--border-subtle, #e5e7eb);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.03));
+}
+
+.nnk-selection-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #111827);
+}
+
+.nnk-tts-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-left: 7px;
+  background: #9ca3af;
+  vertical-align: middle;
+}
+
+.nnk-tts-dot.online {
+  background: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.2);
+}
+
+.nnk-tts-dot.offline {
+  background: #dc2626;
+}
+
+.nnk-speed-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.nnk-speed-label {
+  font-size: 12px;
+  color: #166534;
+  min-width: 84px;
+}
+
+.nnk-speed-slider {
+  flex: 1;
+  accent-color: #166534;
+  cursor: pointer;
+}
+
+.nnk-tts-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.nnk-tts-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #166534;
+}
+
+.nnk-tts-progress-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: #dcfce7;
+  overflow: hidden;
+}
+
+.nnk-tts-progress-fill {
+  height: 100%;
+  background: #16a34a;
+  transition: width 0.25s ease;
+}
+
+.nnk-active-sentence-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  font-family: var(--font-jp-body, sans-serif);
+  font-size: 13px;
+  color: #064e3b;
+  line-height: 1.5;
+}
+
+.nnk-active-badge {
+  background: #166534;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.nnk-sentence-highlight {
+  background-color: #fef08a;
+  color: #111827;
+  border-radius: 4px;
+  padding: 1px 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.nnk-tagged-pre {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #111827;
+  color: #f3f4f6;
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+}

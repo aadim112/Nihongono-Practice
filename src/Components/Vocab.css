@@ -1390,3 +1390,85 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Print Vocab Modal */
+.PrintModalPanel {
+  width: min(600px, 100%);
+}
+
+.PrintSourceRow {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.PrintSourceTabs,
+.PrintLevelRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.PrintGroupSelect {
+  width: 100%;
+  max-width: none;
+}
+
+.PrintRangeRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.PrintRangeField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.PrintRangeInput {
+  flex: none;
+  width: 96px;
+  height: 38px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.PrintAllBtn {
+  height: 38px;
+  padding: 0 14px;
+}
+
+.PrintPreviewGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-secondary);
+  border: 1px solid var(--border-default);
+}
+
+.PrintPreviewChip {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.PrintPreviewNum {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+}

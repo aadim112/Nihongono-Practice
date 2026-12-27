@@ -3,27 +3,27 @@ import "./NihongoNakaNi.css";
 import db from "./firebase";
 import { ref, onValue, set, remove } from "firebase/database";
 import { recordLearningActivity } from "../utils/activityTracker";
+import useJapaneseTTS, { stripTTSTags } from "../hooks/useJapaneseTTS";
 
-const API = (process.env.REACT_APP_API_URL || "https://nihongono-practice.onrender.com").replace(/\/+$/, "");
-const KOKORO_TTS_ENDPOINT =
-  process.env.REACT_APP_KOKORO_URL || "http://100.74.128.71:8880/v1/audio/speech";
+const API = (
+  process.env.REACT_APP_API_URL || "https://nihongono-practice-1i0b.onrender.com"
+).replace(/\/+$/, "");
 
-const KOKORO_VOICES = [
-  { id: "jf_alpha", label: "jf_alpha (Default Female)" },
-  { id: "jf_gongitsune", label: "jf_gongitsune (Female)" },
-  { id: "jf_nezumi", label: "jf_nezumi (Female)" },
-  { id: "jf_tebukuro", label: "jf_tebukuro (Female)" },
-  { id: "jm_kumo", label: "jm_kumo (Male)" },
-];
-
-export default function NihongoNakaNi({ user, selectedLevel }) {
+export default function NihongoNakaNi({ user, selectedLevel, onOpenSelector }) {
   const [passage, setPassage] = useState(null);
   const [loading, setLoading] = useState(false);
   const [answer, setAnswer] = useState("");
   const [checked, setChecked] = useState(false);
   const [showGrammarHints, setShowGrammarHints] = useState(false);
   const [showVocabHints, setShowVocabHints] = useState(false);
+  const [showTaggedScript, setShowTaggedScript] = useState(false);
   const [charCount, setCharCount] = useState(0);
+
+  // User's selected vocab & grammar from StudySelector (Firebase)
+  const [studySelection, setStudySelection] = useState({
+    vocabItems: [],
+    grammarItems: [],
+  });
 
   // Saved passage history from Firebase
   const [savedPassages, setSavedPassages] = useState([]);
@@ -31,19 +31,10 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
   const [showHistory, setShowHistory] = useState(false);
   const [selectedHistoryId, setSelectedHistoryId] = useState(null);
 
-  // Kokoro-FastAPI Real-Time Streaming Audio state
-  const [audioLoading, setAudioLoading] = useState(false);
-  const [audioStreaming, setAudioStreaming] = useState(false);
-  const [audioError, setAudioError] = useState("");
-  const [audioSrc, setAudioSrc] = useState("");
-  const [audioRate, setAudioRate] = useState(0.85);
-  const [selectedVoice, setSelectedVoice] = useState("jf_alpha");
-  const [audioPlaying, setAudioPlaying] = useState(false);
-  const [browserSpeaking, setBrowserSpeaking] = useState(false);
-  const audioElRef = useRef(null);
-  const objectUrlRef = useRef(null);
-  const abortControllerRef = useRef(null);
-  const streamTargetIdRef = useRef(null);
+  // Track which passage is currently playing on TTS
+  const [audioTargetId, setAudioTargetId] = useState(null);
+
+  const tts = useJapaneseTTS();
 
   const userId = user ?? 0;
   const initialAutoLoadRef = useRef(false);
@@ -66,61 +57,26 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
     });
   };
 
-  const stopAudio = useCallback(() => {
-    // Cancel any in-progress streaming fetch immediately
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    setAudioLoading(false);
-    setAudioStreaming(false);
-
-    if (audioElRef.current) {
-      audioElRef.current.pause();
-      audioElRef.current.currentTime = 0;
-    }
-    setAudioPlaying(false);
-
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
-    setAudioSrc("");
-
-    if (window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
-    setBrowserSpeaking(false);
-  }, []);
-
-  // Clean up streams and object URL on unmount
+  // Subscribe to Study Selection from Firebase
   useEffect(() => {
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
+    const selRef = ref(db, `${userId}/nihongoNakaNi/selection`);
+    const unsub = onValue(selRef, (snap) => {
+      if (snap.exists()) {
+        const d = snap.val() || {};
+        setStudySelection({
+          vocabItems: Array.isArray(d.vocabItems)
+            ? d.vocabItems
+            : Object.values(d.vocabItems || {}),
+          grammarItems: Array.isArray(d.grammarItems)
+            ? d.grammarItems
+            : Object.values(d.grammarItems || {}),
+        });
+      } else {
+        setStudySelection({ vocabItems: [], grammarItems: [] });
       }
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current);
-      }
-      if (window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
-
-  // Sync audio playback rate
-  useEffect(() => {
-    if (audioElRef.current) {
-      audioElRef.current.playbackRate = audioRate;
-    }
-  }, [audioRate]);
-
-  // Reset audio when active passage changes
-  useEffect(() => {
-    stopAudio();
-    setAudioError("");
-    streamTargetIdRef.current = passage?.id || null;
-  }, [passage?.id, stopAudio]);
+    });
+    return () => unsub();
+  }, [userId]);
 
   // Subscribe to all saved passages in Firebase
   useEffect(() => {
@@ -168,6 +124,8 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
     async (data) => {
       const todayKey = data.date || getTodayKey();
       const passageId = `${todayKey}_${Date.now()}`;
+      const taggedJp = data.japanese_tagged || "";
+      const cleanJp = data.japanese || stripTTSTags(taggedJp);
       const record = {
         id: passageId,
         date: todayKey,
@@ -176,12 +134,12 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
         scenario: data.scenario || "",
         level: data.level || selectedLevel || "N5",
         english: data.english || "",
-        japanese: data.japanese || "",
+        japanese: cleanJp,
+        japanese_tagged: taggedJp || `[baserate:0.95][voice:jf_gongitsune]\n${cleanJp}`,
         grammar_used: data.grammar_used || [],
         vocab_used: data.vocab_used || [],
         grammar_hints: data.grammar_hints || [],
         vocab_hints: data.vocab_hints || [],
-        audio_url: data.audio_url || "",
       };
 
       await set(ref(db, `${userId}/nihongoNakaNi/passages/${passageId}`), record);
@@ -190,16 +148,16 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
     [userId, selectedLevel]
   );
 
-  // Fetch / generate a realistic passage from backend and save to Firebase
+  // Single backend call generates BOTH English passage and tagged Japanese translation
   const loadPassage = useCallback(
     async (force = false) => {
-      stopAudio();
+      tts.stop();
+      setAudioTargetId(null);
       setLoading(true);
       setChecked(false);
       setAnswer("");
       setCharCount(0);
       setSelectedHistoryId(null);
-      setAudioError("");
 
       try {
         const res = await fetch(`${API}/api/nihongo-naka-ni/generate`, {
@@ -209,6 +167,8 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
             user_id: userId,
             level: selectedLevel || "N5",
             force: Boolean(force),
+            selected_vocab: studySelection.vocabItems,
+            selected_grammar: studySelection.grammarItems,
           }),
         });
         const data = await res.json();
@@ -236,7 +196,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
         setLoading(false);
       }
     },
-    [userId, selectedLevel, savePassageToFirebase, stopAudio]
+    [userId, selectedLevel, studySelection, savePassageToFirebase, tts]
   );
 
   // On initial load after Firebase history arrives: reuse today's latest saved passage if present
@@ -257,14 +217,14 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
   }, [historyLoaded, savedPassages, selectedLevel]);
 
   const handleLoadSavedPassage = (p) => {
-    stopAudio();
+    tts.stop();
+    setAudioTargetId(null);
     setPassage({ ...p, cached: true });
     setAnswer("");
     setChecked(false);
     setCharCount(0);
     setShowHistory(false);
     setSelectedHistoryId(null);
-    setAudioError("");
   };
 
   const handleDeleteSavedPassage = async (e, p) => {
@@ -294,7 +254,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
       itemId: passage?.id || passage?.level || "daily_passage",
       effort: 5,
       metadata: { level: selectedLevel, charCount: answer.trim().length },
-    }).catch(() => { });
+    }).catch(() => {});
   };
 
   const handleReset = () => {
@@ -303,199 +263,29 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
     setCharCount(0);
   };
 
-  // Stream Japanese audio directly from self-hosted Kokoro-FastAPI (no API key)
-  const handlePlayKokoroAudio = async (targetPassage) => {
-    const jpText = (targetPassage?.japanese || "").trim();
-    if (!jpText) return;
-
-    // Cancel any existing stream and reset audio state
-    stopAudio();
-    setAudioError("");
-    setAudioLoading(true);
-    streamTargetIdRef.current = targetPassage?.id || null;
-
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    try {
-      const response = await fetch(KOKORO_TTS_ENDPOINT, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "kokoro",
-          input: jpText,
-          voice: selectedVoice,
-          lang_code: "j",
-          response_format: "mp3",
-          speed: audioRate,
-          stream: true,
-        }),
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(`Kokoro server responded with status ${response.status}`);
-      }
-
-      const canStreamMSE =
-        typeof window !== "undefined" &&
-        "MediaSource" in window &&
-        window.MediaSource.isTypeSupported("audio/mpeg") &&
-        response.body &&
-        typeof response.body.getReader === "function";
-
-      if (canStreamMSE) {
-        const mediaSource = new window.MediaSource();
-        const mseUrl = URL.createObjectURL(mediaSource);
-        objectUrlRef.current = mseUrl;
-        setAudioSrc(mseUrl);
-        setAudioLoading(false);
-        setAudioStreaming(true);
-
-        mediaSource.addEventListener(
-          "sourceopen",
-          async () => {
-            let sourceBuffer;
-            try {
-              sourceBuffer = mediaSource.addSourceBuffer("audio/mpeg");
-            } catch (sbErr) {
-              if (!controller.signal.aborted) {
-                setAudioError("Browser failed to initialize MP3 stream buffer.");
-                setAudioStreaming(false);
-              }
-              return;
-            }
-
-            const queue = [];
-            let streamEnded = false;
-            let playStarted = false;
-
-            const finishStreamIfReady = () => {
-              if (
-                streamEnded &&
-                queue.length === 0 &&
-                !sourceBuffer.updating &&
-                mediaSource.readyState === "open"
-              ) {
-                try {
-                  mediaSource.endOfStream();
-                } catch { }
-                setAudioStreaming(false);
-              }
-            };
-
-            const flushQueue = () => {
-              if (controller.signal.aborted) return;
-              if (
-                !sourceBuffer.updating &&
-                queue.length > 0 &&
-                mediaSource.readyState === "open"
-              ) {
-                try {
-                  sourceBuffer.appendBuffer(queue.shift());
-                } catch { }
-              } else {
-                finishStreamIfReady();
-              }
-            };
-
-            sourceBuffer.addEventListener("updateend", () => {
-              if (!playStarted && audioElRef.current && !controller.signal.aborted) {
-                playStarted = true;
-                audioElRef.current.playbackRate = 1.0;
-                audioElRef.current.play().catch(() => { });
-              }
-              flushQueue();
-            });
-
-            const reader = response.body.getReader();
-            try {
-              while (true) {
-                if (controller.signal.aborted) {
-                  try {
-                    await reader.cancel();
-                  } catch { }
-                  break;
-                }
-                const { done, value } = await reader.read();
-                if (done) {
-                  streamEnded = true;
-                  finishStreamIfReady();
-                  break;
-                }
-                if (value && value.byteLength > 0) {
-                  queue.push(value);
-                  flushQueue();
-                }
-              }
-            } catch (readErr) {
-              if (readErr?.name !== "AbortError" && !controller.signal.aborted) {
-                setAudioError("Audio stream interrupted. Please try again.");
-                setAudioStreaming(false);
-              }
-            }
-          },
-          { once: true }
-        );
-
-        setTimeout(() => {
-          if (audioElRef.current && !controller.signal.aborted) {
-            audioElRef.current.play().catch(() => { });
-          }
-        }, 60);
-      } else {
-        // Fallback for browsers without MP3 MediaSource streaming (e.g. iOS Safari)
-        const blob = await response.blob();
-        if (controller.signal.aborted) return;
-        const blobUrl = URL.createObjectURL(blob);
-        objectUrlRef.current = blobUrl;
-        setAudioSrc(blobUrl);
-        setAudioLoading(false);
-        setTimeout(() => {
-          if (audioElRef.current && !controller.signal.aborted) {
-            audioElRef.current.playbackRate = 1.0;
-            audioElRef.current.play().catch(() => { });
-          }
-        }, 80);
-      }
-    } catch (err) {
-      if (err?.name === "AbortError") {
-        return;
-      }
-      setAudioLoading(false);
-      setAudioStreaming(false);
-      setAudioError(
-        `Could not connect to Kokoro server (${KOKORO_TTS_ENDPOINT}). Ensure it is reachable, CORS is enabled, and check HTTP/HTTPS mixed-content settings.`
-      );
-    }
+  const handleStartTTS = (targetPassage) => {
+    if (!targetPassage) return;
+    const payloadText = (
+      targetPassage.japanese_tagged ||
+      targetPassage.japanese ||
+      ""
+    ).trim();
+    if (!payloadText) return;
+    setAudioTargetId(targetPassage.id);
+    tts.play(payloadText, {
+      voice: tts.selectedVoice,
+      speed: tts.speed,
+      sessionId: `${targetPassage.id}_${Date.now()}`,
+      cacheKey: targetPassage.id,
+    });
   };
 
-  // Optional browser speech fallback if LuvVoice key isn't configured yet
-  const handleBrowserFallbackSpeak = (text) => {
-    if (!window.speechSynthesis || !text) return;
-    if (browserSpeaking) {
-      window.speechSynthesis.cancel();
-      setBrowserSpeaking(false);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(text);
-    utt.lang = "ja-JP";
-    utt.rate = audioRate;
-    const voices = window.speechSynthesis.getVoices() || [];
-    const jpVoice =
-      voices.find((v) => v.lang === "ja-JP" && v.localService) ||
-      voices.find((v) => v.lang === "ja-JP") ||
-      voices.find((v) => v.lang.startsWith("ja"));
-    if (jpVoice) utt.voice = jpVoice;
-    utt.onend = () => setBrowserSpeaking(false);
-    utt.onerror = () => setBrowserSpeaking(false);
-    setBrowserSpeaking(true);
-    window.speechSynthesis.speak(utt);
+  const handleStopTTS = () => {
+    tts.stop();
+    setAudioTargetId(null);
   };
 
+  // Helper to split multi-paragraph English text
   const renderParagraphs = (text, className = "") => {
     if (!text) return null;
     return text.split("\n\n").map((para, idx) => (
@@ -505,104 +295,160 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
     ));
   };
 
+  // Clean Japanese reference translation (no text highlighting)
+  const renderHighlightedJapanese = (targetPassage) => {
+    const cleanText = targetPassage?.japanese || stripTTSTags(targetPassage?.japanese_tagged);
+    if (!cleanText) return null;
+    return renderParagraphs(cleanText, "nnk-compare-p nnk-ref-p");
+  };
+
   const renderAudioControls = (targetPassage) => {
-    const isCurrentAudioTarget =
-      !targetPassage || targetPassage.id === streamTargetIdRef.current;
-    const isBusy = audioLoading || audioStreaming || audioPlaying;
+    const isTarget = audioTargetId === targetPassage?.id;
+    const isBusy = isTarget && tts.isActive;
+    const cachedUrl = targetPassage?.id ? tts.getCachedAudioUrl(targetPassage.id) : "";
+    const progressPct =
+      tts.totalSentences > 0
+        ? Math.min(100, Math.round((tts.completedSentences / tts.totalSentences) * 100))
+        : 0;
 
     return (
       <div className="nnk-audio-box">
         <div className="nnk-audio-header">
-          <span className="nnk-audio-title">🔊 Reference Audio (Kokoro Streaming)</span>
+          <span className="nnk-audio-title">
+            🔊 Streaming Audio (TTS Port 8001)
+            <span className={`nnk-tts-dot ${tts.serverStatus}`} title={`Server: ${tts.serverStatus}`} />
+          </span>
+
           <div className="nnk-audio-controls-right">
             <select
               className="nnk-voice-select"
-              value={selectedVoice}
-              onChange={(e) => setSelectedVoice(e.target.value)}
+              value={tts.selectedVoice}
+              onChange={(e) => tts.setSelectedVoice(e.target.value)}
               aria-label="Select Japanese voice"
             >
-              {KOKORO_VOICES.map((v) => (
+              {tts.voices.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.label}
+                  {v.label || v.id}
                 </option>
               ))}
             </select>
-            <div className="nnk-audio-speed">
-              {[0.85, 1.0].map((spd) => (
-                <button
-                  key={spd}
-                  type="button"
-                  className={`nnk-speed-chip ${audioRate === spd ? "active" : ""}`}
-                  onClick={() => setAudioRate(spd)}
-                >
-                  {spd}x
-                </button>
-              ))}
-            </div>
           </div>
+        </div>
+
+        <div className="nnk-speed-slider-row">
+          <span className="nnk-speed-label">
+            Speed: <strong>{Number(tts.speed).toFixed(2)}x</strong>
+          </span>
+          <input
+            type="range"
+            className="nnk-speed-slider"
+            min={0.6}
+            max={1.5}
+            step={0.05}
+            value={tts.speed}
+            onChange={(e) => tts.setSpeed(parseFloat(e.target.value))}
+          />
         </div>
 
         <div className="nnk-audio-actions">
-          <button
-            type="button"
-            className="nnk-btn nnk-btn--audio"
-            onClick={() => handlePlayKokoroAudio(targetPassage)}
-            disabled={audioLoading}
-          >
-            {audioLoading
-              ? "Connecting to Kokoro…"
-              : audioStreaming && isCurrentAudioTarget
-                ? "↻ Restart Stream"
-                : "▶ Play Japanese Audio"}
-          </button>
+          {!isBusy ? (
+            <>
+              <button
+                type="button"
+                className="nnk-btn nnk-btn--audio"
+                onClick={() => handleStartTTS(targetPassage)}
+              >
+                {cachedUrl ? "↻ Regenerate Audio" : "▶ Generate & Stream Audio"}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="nnk-btn nnk-btn--audio"
+                onClick={tts.isPaused ? tts.resume : tts.pause}
+              >
+                {tts.isPaused ? "▶ Resume" : "⏸ Pause"}
+              </button>
+              <button
+                type="button"
+                className="nnk-btn nnk-btn--ghost nnk-btn--sm"
+                onClick={handleStopTTS}
+              >
+                ⏹ Stop
+              </button>
+            </>
+          )}
 
-          {isBusy && isCurrentAudioTarget && (
+          {targetPassage?.japanese_tagged && (
             <button
               type="button"
               className="nnk-btn nnk-btn--ghost nnk-btn--sm"
-              onClick={stopAudio}
+              onClick={() => setShowTaggedScript((v) => !v)}
             >
-              ⏹ Stop
+              {showTaggedScript ? "Hide Tags" : "View TTS Tags"}
             </button>
           )}
-
-          <button
-            type="button"
-            className="nnk-btn nnk-btn--ghost nnk-btn--sm"
-            onClick={() => handleBrowserFallbackSpeak(targetPassage?.japanese)}
-            title="Fallback using your browser's built-in Japanese voice"
-          >
-            {browserSpeaking ? "⏹ Stop Voice" : "🔈 Browser Voice"}
-          </button>
         </div>
 
-        {audioError && isCurrentAudioTarget && (
-          <div className="nnk-audio-error">
-            ⚠️ {audioError}
+        {isTarget && (tts.totalSentences > 0 || tts.isConnecting) && !cachedUrl && (
+          <div className="nnk-tts-progress-wrap">
+            <div className="nnk-tts-progress-meta">
+              <span>
+                {tts.status === "connecting"
+                  ? "Connecting to TTS server…"
+                  : tts.status === "paused"
+                    ? "Paused"
+                    : tts.status === "complete"
+                      ? "Completed"
+                      : tts.status === "playing"
+                        ? "Finishing playback…"
+                        : "Streaming PCM audio…"}
+              </span>
+              {tts.totalSentences > 0 && (
+                <span>
+                  {tts.completedSentences} / {tts.totalSentences} sentences
+                </span>
+              )}
+            </div>
+            {tts.totalSentences > 0 && (
+              <div className="nnk-tts-progress-bar">
+                <div
+                  className="nnk-tts-progress-fill"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+            )}
           </div>
         )}
 
-        {audioSrc && isCurrentAudioTarget && (
-          <audio
-            ref={audioElRef}
-            className="nnk-audio-player"
-            src={audioSrc}
-            controls
-            onPlay={() => setAudioPlaying(true)}
-            onPause={() => setAudioPlaying(false)}
-            onEnded={() => setAudioPlaying(false)}
-          />
+        {cachedUrl && !isBusy && (
+          <div className="nnk-tts-progress-wrap">
+            <span className="nnk-audio-status">
+              ✓ Audio saved — replay anytime without regenerating
+            </span>
+            <audio
+              className="nnk-audio-player"
+              src={cachedUrl}
+              controls
+            />
+          </div>
         )}
-        {isCurrentAudioTarget && (audioStreaming || audioPlaying) && (
-          <span className="nnk-audio-status">
-            {audioStreaming ? "Streaming audio in real time…" : "Playing Japanese audio…"}
-          </span>
+
+        {isTarget && tts.error && (
+          <div className="nnk-audio-error">⚠️ {tts.error}</div>
+        )}
+
+        {showTaggedScript && targetPassage?.japanese_tagged && (
+          <pre className="nnk-tagged-pre">{targetPassage.japanese_tagged}</pre>
         )}
       </div>
     );
   };
 
   const selectedHistoryItem = savedPassages.find((p) => p.id === selectedHistoryId) || null;
+  const hasSelection =
+    studySelection.vocabItems.length > 0 || studySelection.grammarItems.length > 0;
 
   return (
     <div className="nnk-section">
@@ -610,8 +456,28 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
       <div className="nnk-banner">
         <p className="nnk-banner__jp">日本語で</p>
         <p className="nnk-banner__en">
-          Daily Realistic English → Japanese Translation Practice
+          Daily Realistic English → Japanese Translation with Streaming TTS Audio
         </p>
+      </div>
+
+      {/* Selected Vocab & Grammar Summary Bar */}
+      <div className="nnk-selection-bar">
+        <div className="nnk-selection-info">
+          <span className="nnk-selection-label">
+            {hasSelection
+              ? `Using ${studySelection.vocabItems.length} selected vocab & ${studySelection.grammarItems.length} grammar patterns`
+              : "Using all learned vocab & grammar (no custom selection saved yet)"}
+          </span>
+        </div>
+        {typeof onOpenSelector === "function" && (
+          <button
+            type="button"
+            className="nnk-btn nnk-btn--ghost nnk-btn--sm"
+            onClick={onOpenSelector}
+          >
+            ✎ Select Vocab &amp; Grammar
+          </button>
+        )}
       </div>
 
       {/* Date & Control chip row */}
@@ -619,10 +485,11 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
         <span className="nnk-date-chip">📅 {todayLabel()}</span>
         {passage && !passage.error && (
           <span
-            className={`nnk-cache-badge ${passage.cached
-              ? "nnk-cache-badge--cached"
-              : "nnk-cache-badge--new"
-              }`}
+            className={`nnk-cache-badge ${
+              passage.cached
+                ? "nnk-cache-badge--cached"
+                : "nnk-cache-badge--new"
+            }`}
           >
             {passage.cached ? "✓ Saved in Firebase" : "✨ Saved New Passage"}
           </span>
@@ -631,7 +498,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
           className="nnk-refresh-btn"
           onClick={() => loadPassage(true)}
           disabled={loading}
-          title="Generate a fresh realistic passage and save it to Firebase"
+          title="Generate a new English + tagged Japanese passage in one call and save it to Firebase"
         >
           ↻ New Passage
         </button>
@@ -645,7 +512,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
         </button>
       </div>
 
-      {/* Saved Passages History Panel (Firebase-backed) */}
+      {/* Saved Passages History Panel */}
       {showHistory && savedPassages.length > 0 && (
         <div className="nnk-card nnk-history-panel">
           <div className="nnk-card__label">
@@ -667,8 +534,9 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
             {savedPassages.map((p) => (
               <div
                 key={p.id}
-                className={`nnk-history-item ${selectedHistoryId === p.id ? "nnk-history-item--active" : ""
-                  }`}
+                className={`nnk-history-item ${
+                  selectedHistoryId === p.id ? "nnk-history-item--active" : ""
+                }`}
                 onClick={() =>
                   setSelectedHistoryId(selectedHistoryId === p.id ? null : p.id)
                 }
@@ -727,7 +595,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
                 <span>Reference Japanese Translation</span>
               </div>
               <div className="nnk-compare-body nnk-ref-body">
-                {renderParagraphs(selectedHistoryItem.japanese, "nnk-compare-p nnk-ref-p")}
+                {renderHighlightedJapanese(selectedHistoryItem)}
               </div>
               {renderAudioControls(selectedHistoryItem)}
             </div>
@@ -740,8 +608,8 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
         <div className="nnk-card nnk-loading-card">
           <div className="nnk-spinner" />
           <p>
-            Creating a realistic English passage from your learned grammar and
-            vocabulary, then saving it to Firebase…
+            Generating your English passage and expressive tagged Japanese
+            translation from your selected vocab &amp; grammar…
           </p>
         </div>
       )}
@@ -790,12 +658,13 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
                 onClick={() => setShowGrammarHints((v) => !v)}
               >
                 <span>
-                  💡 Learned Grammar Hints (
+                  💡 Target Grammar Hints (
                   {(passage.grammar_hints || []).length} patterns)
                 </span>
                 <span
-                  className={`nnk-chevron ${showGrammarHints ? "nnk-chevron--open" : ""
-                    }`}
+                  className={`nnk-chevron ${
+                    showGrammarHints ? "nnk-chevron--open" : ""
+                  }`}
                 >
                   ▾
                 </span>
@@ -806,12 +675,13 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
                 onClick={() => setShowVocabHints((v) => !v)}
               >
                 <span>
-                  📚 Learned Vocab Hints (
+                  📚 Target Vocab Hints (
                   {(passage.vocab_hints || []).length} words)
                 </span>
                 <span
-                  className={`nnk-chevron ${showVocabHints ? "nnk-chevron--open" : ""
-                    }`}
+                  className={`nnk-chevron ${
+                    showVocabHints ? "nnk-chevron--open" : ""
+                  }`}
                 >
                   ▾
                 </span>
@@ -885,7 +755,6 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
           {checked && (
             <>
               <div className="nnk-compare-grid">
-                {/* User's translation */}
                 <div className="nnk-card nnk-compare-card nnk-compare-card--user">
                   <div className="nnk-card__label">
                     <span className="nnk-label-icon">✏️</span>
@@ -896,26 +765,24 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
                   </div>
                 </div>
 
-                {/* Reference translation + LuvVoice Audio */}
                 <div className="nnk-card nnk-compare-card nnk-compare-card--ref">
                   <div className="nnk-card__label">
                     <span className="nnk-label-icon">📖</span>
                     <span>Reference Translation</span>
                   </div>
                   <div className="nnk-compare-body nnk-ref-body">
-                    {renderParagraphs(passage.japanese, "nnk-compare-p nnk-ref-p")}
+                    {renderHighlightedJapanese(passage)}
                   </div>
                   {renderAudioControls(passage)}
                 </div>
               </div>
 
-              {/* Grammar patterns & vocabulary used */}
               <div className="nnk-card">
                 {(passage.grammar_used || []).length > 0 && (
                   <div style={{ marginBottom: 12 }}>
                     <div className="nnk-card__label" style={{ marginBottom: 8 }}>
                       <span className="nnk-label-icon">⛩️</span>
-                      <span>Learned Grammar Patterns Used</span>
+                      <span>Grammar Patterns Used</span>
                     </div>
                     <div className="nnk-used-list">
                       {passage.grammar_used.map((p, i) => (
@@ -931,7 +798,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
                   <div>
                     <div className="nnk-card__label" style={{ marginBottom: 8 }}>
                       <span className="nnk-label-icon">📚</span>
-                      <span>Learned Vocabulary Used</span>
+                      <span>Vocabulary Used</span>
                     </div>
                     <div className="nnk-used-list">
                       {passage.vocab_used.map((v, i) => (
@@ -947,11 +814,11 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
                 )}
               </div>
 
-              {/* Re-try / self-assess actions */}
               <div className="nnk-card nnk-action-card">
                 <p className="nnk-self-assess-label">
-                  Review how closely your structure matches the reference and listen
-                  to the Kokoro Japanese audio to check natural rhythm and phrasing.
+                  Compare your translation with the reference and click{" "}
+                  <strong>Generate &amp; Stream Audio</strong> to hear continuous
+                  multi-voice Japanese playback with real-time sentence highlighting.
                 </p>
                 <div className="nnk-action-row">
                   <button
@@ -962,9 +829,7 @@ export default function NihongoNakaNi({ user, selectedLevel }) {
                   </button>
                   <button
                     className="nnk-btn nnk-btn--ghost"
-                    onClick={() => {
-                      setChecked(false);
-                    }}
+                    onClick={() => setChecked(false)}
                   >
                     Edit My Answer
                   </button>

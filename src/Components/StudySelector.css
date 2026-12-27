@@ -1,0 +1,350 @@
+/* ==========================================================================
+   StudySelector.css — Vocab & Grammar Picker for 日本語で Generation
+   ========================================================================== */
+
+.study-sel-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.study-sel-banner {
+  position: relative;
+  padding: 24px 26px;
+  border-radius: var(--radius-lg, 18px);
+  background-color: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-default, #e5e7eb);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.study-sel-banner::after {
+  content: "選";
+  position: absolute;
+  right: 18px;
+  bottom: -14px;
+  font-family: var(--font-jp-heading, "Shippori Antique", serif);
+  font-size: 108px;
+  font-weight: 900;
+  color: rgba(197, 5, 12, 0.045);
+  pointer-events: none;
+  line-height: 1;
+}
+
+.study-sel-title {
+  margin: 0;
+  font-family: var(--font-jp-heading, "Shippori Antique", serif);
+  font-size: clamp(22px, 3.6vw, 30px);
+  font-weight: 800;
+  color: var(--text-primary, #111827);
+}
+
+.study-sel-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary, #6b7280);
+}
+
+.study-sel-badges {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  z-index: 1;
+}
+
+.study-sel-badge {
+  padding: 5px 12px;
+  border-radius: var(--radius-pill, 9999px);
+  background-color: #111111;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.study-sel-actionbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md, 14px);
+  background-color: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-default, #e5e7eb);
+  box-shadow: var(--shadow-xs);
+}
+
+.study-sel-tabs,
+.study-sel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.study-sel-tab {
+  padding: 8px 15px;
+  border-radius: var(--radius-pill, 9999px);
+  border: 1px solid var(--border-default, #e5e7eb);
+  background-color: var(--bg-surface-secondary, #f9fafb);
+  color: var(--text-primary, #111827);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.study-sel-tab.active {
+  background-color: #111111;
+  border-color: #111111;
+  color: #ffffff;
+}
+
+.study-sel-btn {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill, 9999px);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.study-sel-btn.primary {
+  background-color: var(--color-primary, #c5050c);
+  color: #ffffff;
+}
+
+.study-sel-btn.primary:hover:not(:disabled) {
+  background-color: var(--color-primary-hover, #a3040a);
+}
+
+.study-sel-btn.ghost {
+  background-color: var(--bg-surface, #ffffff);
+  border-color: var(--border-default, #e5e7eb);
+  color: var(--text-primary, #111827);
+}
+
+.study-sel-btn.ghost:hover {
+  border-color: var(--color-primary, #c5050c);
+  color: var(--color-primary, #c5050c);
+}
+
+.study-sel-toast {
+  padding: 10px 14px;
+  border-radius: var(--radius-md, 12px);
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.study-sel-card {
+  background-color: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-default, #e5e7eb);
+  border-radius: var(--radius-lg, 16px);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.study-sel-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.study-sel-search {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--border-default, #d1d5db);
+  background-color: var(--bg-surface-secondary, #f9fafb);
+  color: var(--text-primary, #111827);
+  font-size: 13.5px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.study-sel-search:focus {
+  border-color: var(--color-primary, #c5050c);
+  background-color: #ffffff;
+}
+
+.study-sel-chips,
+.study-sel-bulk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.study-sel-filter-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary, #6b7280);
+  margin-right: 2px;
+}
+
+.study-sel-chip {
+  padding: 5px 11px;
+  border-radius: var(--radius-pill, 9999px);
+  border: 1px solid var(--border-default, #e5e7eb);
+  background-color: var(--bg-surface, #ffffff);
+  color: var(--text-primary, #111827);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.study-sel-chip.active {
+  background-color: #111111;
+  border-color: #111111;
+  color: #ffffff;
+}
+
+.study-sel-bulk-btn {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill, 9999px);
+  border: 1px solid var(--border-default, #d1d5db);
+  background: var(--bg-surface-secondary, #f9fafb);
+  color: var(--text-secondary, #4b5563);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.study-sel-bulk-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.study-sel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  max-height: 480px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.study-sel-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-md, 12px);
+  border: 1.5px solid var(--border-default, #e5e7eb);
+  background-color: var(--bg-surface-secondary, #f9fafb);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  font-family: inherit;
+}
+
+.study-sel-item:hover {
+  border-color: var(--border-strong, #9ca3af);
+  background-color: #ffffff;
+}
+
+.study-sel-item.selected {
+  border-color: var(--color-primary, #c5050c);
+  background-color: rgba(197, 5, 12, 0.05);
+}
+
+.study-sel-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.study-sel-item-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.study-sel-item-jp {
+  font-family: var(--font-jp-body, sans-serif);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--color-primary, #c5050c);
+}
+
+.study-sel-item-kanji {
+  font-size: 12.5px;
+  color: var(--text-secondary, #6b7280);
+}
+
+.study-sel-lvl {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill, 9999px);
+  background: #111111;
+  color: #ffffff;
+}
+
+.study-sel-custom-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill, 9999px);
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.study-sel-item-meaning {
+  font-size: 12.5px;
+  color: var(--text-primary, #111827);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.study-sel-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong, #9ca3af);
+  background-color: #ffffff;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.study-sel-check.checked {
+  background-color: var(--color-primary, #c5050c);
+  border-color: var(--color-primary, #c5050c);
+}
+
+.study-sel-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-secondary, #6b7280);
+  font-size: 13.5px;
+}
+
+@media (max-width: 640px) {
+  .study-sel-grid {
+    grid-template-columns: 1fr;
+  }
+}
