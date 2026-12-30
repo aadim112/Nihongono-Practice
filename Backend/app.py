@@ -288,16 +288,16 @@ def _extract_json_object(raw_text):
     if text.startswith("```"):
         text = text.replace("```json", "").replace("```", "").strip()
     try:
-        return json.loads(text)
+        return json.loads(text, strict=False)
     except json.JSONDecodeError:
         start = text.find("{")
         end = text.rfind("}")
         if start != -1 and end != -1 and end > start:
-            return json.loads(text[start:end + 1])
+            return json.loads(text[start:end + 1], strict=False)
         raise
 
 
-def call_gemini(prompt, max_tokens=1200, error_out=None):
+def call_gemini(prompt, max_tokens=4096, error_out=None):
     global _LAST_WORKING_MODEL
     api_key = os.getenv("GOOGLE_GENERATIVE_AI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not api_key:
@@ -305,6 +305,7 @@ def call_gemini(prompt, max_tokens=1200, error_out=None):
             error_out.append("GOOGLE_GENERATIVE_AI_API_KEY is not set.")
         return None
     parts = [{"text": prompt}]
+    effective_max_tokens = max(int(max_tokens or 4096), 4096)
 
     # Try last working model FIRST so subsequent requests have zero wasted latency
     discovered = _get_available_gemini_models(api_key)
@@ -323,11 +324,11 @@ def call_gemini(prompt, max_tokens=1200, error_out=None):
                 "contents": [{"parts": parts}],
                 "generationConfig": {
                     "temperature": 0.75,
-                    "maxOutputTokens": max_tokens,
+                    "maxOutputTokens": effective_max_tokens,
                     "response_mime_type": "application/json"
                 }
             }
-            resp = requests.post(url, json=payload, timeout=20)
+            resp = requests.post(url, json=payload, timeout=35)
             if resp.status_code == 200:
                 body = resp.json()
                 candidates = body.get("candidates") or []
@@ -336,9 +337,24 @@ def call_gemini(prompt, max_tokens=1200, error_out=None):
                     errors.append(err)
                     print(f"[Gemini] {err}")
                     continue
+                finish_reason = candidates[0].get("finishReason", "")
                 content_parts = candidates[0].get("content", {}).get("parts") or []
-                raw = "".join(p.get("text", "") for p in content_parts if isinstance(p, dict)).strip()
-                parsed = _extract_json_object(raw)
+                # Skip internal "thought" parts from thinking models (Gemini 2.5+/3+)
+                text_parts = [
+                    p.get("text", "")
+                    for p in content_parts
+                    if isinstance(p, dict) and not p.get("thought") and p.get("text")
+                ]
+                if not text_parts:
+                    text_parts = [p.get("text", "") for p in content_parts if isinstance(p, dict) and p.get("text")]
+                raw = "".join(text_parts).strip()
+                try:
+                    parsed = _extract_json_object(raw)
+                except Exception as je:
+                    err = f"{m_name}: finish={finish_reason} {type(je).__name__}: {je}"
+                    errors.append(err)
+                    print(f"[Gemini] {err}")
+                    continue
                 if _LAST_WORKING_MODEL != m_name:
                     _LAST_WORKING_MODEL = m_name
                     print(f"[Gemini] Pinned fast working model: {m_name}")
@@ -584,7 +600,7 @@ def nihongo_naka_ni_generate():
         cleaned = _re.sub(r'\n{3,}', '\n\n', cleaned)
         return cleaned.strip()
 
-    prompt = f"""You are a native English writer and expert Japanese language teacher creating a realistic translation and expressive audio story exercise for a JLPT {level} student.
+    prompt = f"""You are a native English writer and expert Japanese language teacher creating a SHORT, MEANINGFUL translation and expressive audio exercise for a JLPT {level} student.
 
 SCENARIO / TOPIC:
 {scenario}
@@ -597,97 +613,64 @@ TARGET VOCABULARY selected by the student (incorporate these naturally):
 
 TASK:
 In a SINGLE response, create:
-1. A NATURAL, REALISTIC English short passage (160–220 words, 3 cohesive paragraphs separated by \\n\\n) that reads like a genuine real-life story with natural dialogue quotes where fitting — NOT a generic template.
-2. Its natural, accurate Japanese reference translation WITH inline TTS expression control tags (`japanese_tagged`) formatted EXACTLY like this example:
+1. A SHORT, MEANINGFUL, realistic English passage (**70–110 words total**, 1 or 2 concise paragraphs separated by \\n\\n) that reads like a genuine everyday moment with a small takeaway or warm feeling — NOT long, NOT repetitive, NOT a generic template.
+2. Its natural, accurate Japanese reference translation WITH inline TTS expression control tags (`japanese_tagged`) formatted like this example:
 [baserate:0.95][voice:jf_gongitsune]
-昔、私は中学生でした。[pause:0.8s]
-毎日、学校で授業を受けて、[pause:0.3s]
-同級生と一緒に勉強していました。[pause:1.0s]
-駅の近くの通りで、[rate:1.1]どろぼうを見つけました！[pause:0.4s]
-そのどろぼうは、人のかばんを持って走っていました。[rate:1.0][pause:0.6s]
-私はびっくりして、友達に[pause:0.2s][voice:jf_alpha][rate:1.2]「どうしよう！」[rate:1.0][voice:jf_gongitsune]と言いました。[pause:0.5s]
-友達は[pause:0.2s][voice:jf_nezumi][rate:1.1]「なぜ警察を呼ばないの？」[rate:1.0][voice:jf_gongitsune]と言いました。[pause:0.7s]
+駅の近くの通りで、[rate:1.1]友達に会いました。[pause:0.5s]
+友達は[pause:0.2s][voice:jf_nezumi][rate:1.05]「元気？」[rate:1.0][voice:jf_gongitsune]と笑いました。[pause:0.6s]
+私は[pause:0.2s][voice:jf_alpha][rate:0.95]「うん、毎日勉強しているよ」[rate:1.0][voice:jf_gongitsune]と答えました。
 
 INLINE TTS TAG RULES (for `japanese_tagged`):
 - Allowed voices ONLY: `jf_alpha` (female), `jf_gongitsune` (female narrator), `jf_tebukuro` (female), `jf_nezumi` (male).
 - Start with `[baserate:0.95][voice:jf_gongitsune]`.
-- Use `[pause:0.2s]`–`[pause:1.2s]` for natural clause/sentence/paragraph pauses (always > 0 and <= 5.0s).
-- Use `[rate:0.85]`–`[rate:1.2]` for emotional/expressive pacing, returning to `[rate:1.0]` afterward.
-- Switch speaker voices inside quoted dialogue using `[voice:jf_alpha]`, `[voice:jf_nezumi]`, or `[voice:jf_tebukuro]`, then switch back to `[voice:jf_gongitsune]`.
+- Use `[pause:0.2s]`–`[pause:1.0s]` for natural pauses.
+- Use `[rate:0.85]`–`[rate:1.15]` for expressive pacing, returning to `[rate:1.0]` afterward.
+- Switch speaker voices inside quoted dialogue, then switch back to `[voice:jf_gongitsune]`.
 - Also include clean `japanese` text (exact same translation WITHOUT any `[...]` control tags).
 
 STRICT QUALITY RULES:
-1. Do NOT use the cliché "Yesterday morning I woke up early... At midday... In the evening..." template.
-2. Focus on ONE believable real-life situation with concrete details and 1–2 short natural dialogue lines so multi-voice TTS sounds lively.
+1. Keep it SHORT and MEANINGFUL (70–110 English words, 4–6 sentences total).
+2. Make it feel fresh and specific every time (avoid clichés like "Friday night Kenji" or "Yesterday morning I woke up early").
 3. Naturally incorporate as many of the student's selected grammar patterns and vocabulary items as fit smoothly.
 4. List only the grammar patterns and vocabulary words that were actually used.
 
 Return ONLY valid JSON (no markdown fences):
 {{
-  "title": "Short natural title for the passage",
+  "title": "Short meaningful title",
   "scenario": "{scenario}",
-  "english": "Paragraph 1...\\n\\nParagraph 2...\\n\\nParagraph 3...",
-  "japanese": "段落1...\\n\\n段落2...\\n\\n段落3...",
-  "japanese_tagged": "[baserate:0.95][voice:jf_gongitsune]\\n段落1...[pause:0.8s]\\n\\n...",
+  "english": "Short paragraph 1...\\n\\nShort paragraph 2...",
+  "japanese": "短い段落1...\\n\\n短い段落2...",
+  "japanese_tagged": "[baserate:0.95][voice:jf_gongitsune]\\n短い段落1...[pause:0.6s]",
   "grammar_used": ["pattern1", "pattern2"],
   "vocab_used": ["word1 (meaning)", "word2 (meaning)"]
 }}"""
 
     result = None
+    gemini_errors = []
     if api_key:
         try:
-            result = call_gemini(prompt, max_tokens=3000)
+            result = call_gemini(prompt, max_tokens=4096, error_out=gemini_errors)
         except Exception as ge:
+            gemini_errors.append(str(ge))
             print(f"Gemini call error: {ge}")
-
-    # Realistic fallback pool with inline TTS tags if Gemini call failed
-    if not result or not result.get("english"):
-        fallback_pool = [
-            {
-                "title": "Changing Weekend Plans",
-                "scenario": "planning a weekend day trip by train with a close friend",
-                "english": (
-                    "On Friday night, my friend Kenji sent me a message asking if we could leave earlier for our trip to Kamakura on Saturday. "
-                    "At first I thought about taking the eight o'clock train, but I still had to buy my ticket and return a book to the library near the station. "
-                    "\"Let's meet at nine by the south exit,\" he wrote. \"There is a small bakery we both wanted to try.\"\n\n"
-                    "The next morning, the weather turned cooler than the forecast had promised, so I packed a light jacket and an umbrella just in case. "
-                    "On the train, Kenji showed me a map of a quiet temple that isn't usually crowded. "
-                    "\"We arrived right on time!\" I laughed when we saw there was no line at all, and we sat in the garden with warm green tea.\n\n"
-                    "By the time we walked back toward the station, the clouds had finally cleared. "
-                    "Kenji suggested visiting the beach next month when it gets warmer, and I thought that was a great idea. "
-                    "Before heading home, we picked up a box of sweets for our families and promised to plan the next trip soon."
-                ),
-                "japanese_tagged": (
-                    "[baserate:0.95][voice:jf_gongitsune]\n"
-                    "金曜日の夜、友達のけんじさんからメッセージが届きました。[pause:0.6s]\n"
-                    "最初は八時の電車に乗ろうと思いましたが、[pause:0.3s]切符を買って図書館に本を返さなければなりませんでした。[pause:0.7s]\n"
-                    "けんじさんは[pause:0.2s][voice:jf_nezumi][rate:1.05]「九時に南口で会おう。二人で行きたいパン屋さんがあるよ」[rate:1.0][voice:jf_gongitsune]と書いていました。[pause:1.0s]\n\n"
-                    "次の日の朝、天気予報より少し涼しくなっていたので、[pause:0.3s]薄い上着と傘を持って出かけました。[pause:0.6s]\n"
-                    "電車の中で、けんじさんが静かなお寺の地図を見せてくれました。[pause:0.5s]\n"
-                    "私は[pause:0.2s][voice:jf_alpha][rate:1.15]「ちょうどいい時間に着いたね！」[rate:1.0][voice:jf_gongitsune]と笑って、[pause:0.3s]庭で温かい緑茶を飲みました。[pause:1.0s]\n\n"
-                    "[rate:0.92]駅に向かって歩き始めた頃には、雲がすっかり晴れていました。[pause:0.7s]\n"
-                    "来月暖かくなったら、また海に行く計画を立てようと約束しました。[rate:1.0]"
-                ),
-            },
-        ]
-        chosen = _rnd.choice(fallback_pool)
-        clean_jp = _strip_tts_tags(chosen["japanese_tagged"])
-        result = {
-            "title": chosen["title"],
-            "scenario": chosen["scenario"],
-            "english": chosen["english"],
-            "japanese": clean_jp,
-            "japanese_tagged": chosen["japanese_tagged"],
-            "grammar_used": [g["pattern"] for g in sel_g[:5]],
-            "vocab_used": [f"{v['kanji']} ({v['meaning'][:25]})" for v in sel_v[:8]],
-        }
     else:
-        if result.get("japanese_tagged") and not result.get("japanese"):
-            result["japanese"] = _strip_tts_tags(result["japanese_tagged"])
-        elif result.get("japanese") and not result.get("japanese_tagged"):
-            result["japanese_tagged"] = f"[baserate:0.95][voice:jf_gongitsune]\n{result['japanese']}"
-        elif result.get("japanese"):
-            result["japanese"] = _strip_tts_tags(result["japanese"])
+        gemini_errors.append("GOOGLE_GENERATIVE_AI_API_KEY is not configured on the backend.")
+
+    # Do NOT silently return the same hardcoded story every time Gemini fails
+    if not result or not result.get("english"):
+        detail = gemini_errors[0] if gemini_errors else "AI returned an empty passage."
+        print(f"[NihongoNakaNi 502] {detail}")
+        return jsonify({
+            "status": "error",
+            "error": f"Could not generate a new passage from AI: {detail}"
+        }), 502
+
+    if result.get("japanese_tagged") and not result.get("japanese"):
+        result["japanese"] = _strip_tts_tags(result["japanese_tagged"])
+    elif result.get("japanese") and not result.get("japanese_tagged"):
+        result["japanese_tagged"] = f"[baserate:0.95][voice:jf_gongitsune]\n{result['japanese']}"
+    elif result.get("japanese"):
+        result["japanese"] = _strip_tts_tags(result["japanese"])
 
     # Attach metadata
     result.update({

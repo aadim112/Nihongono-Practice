@@ -315,7 +315,7 @@ export default function NihongoNakaNi({ user, selectedLevel, onOpenSelector }) {
       <div className="nnk-audio-box">
         <div className="nnk-audio-header">
           <span className="nnk-audio-title">
-            🔊 Streaming Audio (TTS Port 8001)
+            🔊 Streaming Audio
             <span className={`nnk-tts-dot ${tts.serverStatus}`} title={`Server: ${tts.serverStatus}`} />
           </span>
 

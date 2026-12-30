@@ -1,18 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 
 const DEFAULT_API_URL = (
-  process.env.REACT_APP_TTS_API_URL || "http://localhost:8001"
+  process.env.REACT_APP_TTS_API_URL || "https://aadi.taila3fdcb.ts.net:8443"
 ).replace(/\/+$/, "");
 
 function deriveWsUrl(restUrl) {
-  const base = String(restUrl || "http://localhost:8001").replace(/\/+$/, "");
+  const base = String(restUrl || "https://aadi.taila3fdcb.ts.net:8443").replace(/\/+$/, "");
   if (base.startsWith("https://")) {
     return `wss://${base.slice("https://".length)}/ws/tts`;
   }
   if (base.startsWith("http://")) {
     return `ws://${base.slice("http://".length)}/ws/tts`;
   }
-  return "ws://localhost:8001/ws/tts";
+  return "wss://aadi.taila3fdcb.ts.net:8443/ws/tts";
 }
 
 const DEFAULT_WS_URL = (
@@ -536,7 +536,7 @@ export default function useJapaneseTTS({
         } else {
           setStatus("error");
           setError(
-            `Could not connect to Japanese TTS server (${wsUrl}). Make sure the microservice is running on port 8001.`
+            `Could not connect to Japanese TTS server (${wsUrl}). Please verify the server is running.`
           );
         }
       };
