@@ -507,7 +507,7 @@ export default function useJapaneseTTS({
         setServerStatus("offline");
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         wsRef.current = null;
         if (
           manualStopRef.current ||
@@ -517,6 +517,9 @@ export default function useJapaneseTTS({
         ) {
           return;
         }
+        const closeDetail = event?.code
+          ? ` (code ${event.code}${event.reason ? `: ${event.reason}` : ""})`
+          : "";
         // Unexpected disconnect: attempt safe reconnection
         if (
           lastRequestRef.current &&
@@ -525,7 +528,7 @@ export default function useJapaneseTTS({
           reconnectAttemptsRef.current += 1;
           setStatus("connecting");
           setError(
-            `Connection lost. Reconnecting (${reconnectAttemptsRef.current}/${MAX_RECONNECT_ATTEMPTS})…`
+            `Connection lost${closeDetail}. Reconnecting (${reconnectAttemptsRef.current}/${MAX_RECONNECT_ATTEMPTS})…`
           );
           reconnectTimerRef.current = setTimeout(() => {
             if (!manualStopRef.current && !unmountedRef.current && lastRequestRef.current) {
@@ -536,7 +539,7 @@ export default function useJapaneseTTS({
         } else {
           setStatus("error");
           setError(
-            `Could not connect to Japanese TTS server (${wsUrl}). Please verify the server is running.`
+            `Could not connect to Japanese TTS server (${wsUrl})${closeDetail}. Please check browser network permissions or verify the server is reachable.`
           );
         }
       };
