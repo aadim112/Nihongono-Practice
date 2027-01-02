@@ -600,24 +600,28 @@ def nihongo_naka_ni_generate():
         cleaned = _re.sub(r'\n{3,}', '\n\n', cleaned)
         return cleaned.strip()
 
-    prompt = f"""You are a native English writer and expert Japanese language teacher creating a SHORT, MEANINGFUL translation and expressive audio exercise for a JLPT {level} student.
+    # Scale passage target length smoothly so ALL selected vocab & grammar fit naturally
+    target_min_words = max(110, min(180, len(sel_v) * 8 + len(sel_g) * 10))
+    target_max_words = max(160, min(260, target_min_words + 60))
+
+    prompt = f"""You are a native English writer and expert Japanese language teacher creating a simple, clear, meaningful JLPT {level} translation and expressive audio exercise to help a student revise their chosen grammar and vocabulary.
 
 SCENARIO / TOPIC:
 {scenario}
 
-TARGET GRAMMAR PATTERNS selected by the student (incorporate these naturally):
+SELECTED GRAMMAR PATTERNS ({len(sel_g)} total — **MUST USE EVERY SINGLE ONE** naturally):
 {g_str}
 
-TARGET VOCABULARY selected by the student (incorporate these naturally):
+SELECTED VOCABULARY ({len(sel_v)} total — **MUST USE EVERY SINGLE ONE** naturally):
 {v_str}
 
 TASK:
 In a SINGLE response, create:
-1. A SHORT, MEANINGFUL, realistic English passage (**70–110 words total**, 1 or 2 concise paragraphs separated by \\n\\n) that reads like a genuine everyday moment with a small takeaway or warm feeling — NOT long, NOT repetitive, NOT a generic template.
-2. Its natural, accurate Japanese reference translation WITH inline TTS expression control tags (`japanese_tagged`) formatted like this example:
+1. A clear, realistic, meaningful English passage (**{target_min_words}–{target_max_words} words**, 2–3 easy-to-read paragraphs separated by \\n\\n) designed specifically to help the student revise ALL of the selected grammar patterns and vocabulary above.
+2. Its natural, easy-to-understand JLPT {level}-level Japanese reference translation WITH inline TTS expression control tags (`japanese_tagged`) formatted like this example:
 [baserate:0.95][voice:jf_gongitsune]
-駅の近くの通りで、[rate:1.1]友達に会いました。[pause:0.5s]
-友達は[pause:0.2s][voice:jf_nezumi][rate:1.05]「元気？」[rate:1.0][voice:jf_gongitsune]と笑いました。[pause:0.6s]
+駅の近くの通りで、[rate:1.05]友達に会いました。[pause:0.5s]
+友達は[pause:0.2s][voice:jf_nezumi][rate:1.0]「元気？」[rate:1.0][voice:jf_gongitsune]と笑いました。[pause:0.6s]
 私は[pause:0.2s][voice:jf_alpha][rate:0.95]「うん、毎日勉強しているよ」[rate:1.0][voice:jf_gongitsune]と答えました。
 
 INLINE TTS TAG RULES (for `japanese_tagged`):
@@ -629,18 +633,18 @@ INLINE TTS TAG RULES (for `japanese_tagged`):
 - Also include clean `japanese` text (exact same translation WITHOUT any `[...]` control tags).
 
 STRICT QUALITY RULES:
-1. Keep it SHORT and MEANINGFUL (70–110 English words, 4–6 sentences total).
-2. Make it feel fresh and specific every time (avoid clichés like "Friday night Kenji" or "Yesterday morning I woke up early").
-3. Naturally incorporate as many of the student's selected grammar patterns and vocabulary items as fit smoothly.
-4. List only the grammar patterns and vocabulary words that were actually used.
+1. **COVERAGE IS CRITICAL**: Make sure **EVERY** selected grammar pattern ({len(sel_g)}) and **EVERY** selected vocabulary word ({len(sel_v)}) actually appears in the Japanese translation (and its meaning appears in the English passage). Do NOT skip items.
+2. **KEEP IT SIMPLE (JLPT {level} level)**: Use clear, everyday sentence structures and simple words that a {level} student can easily read and translate. Avoid overly literary or advanced phrasing.
+3. Make the story cohesive, realistic, and meaningful — not a random list of unrelated sentences.
+4. In `grammar_used` and `vocab_used`, list every selected grammar pattern and vocabulary item that you included.
 
 Return ONLY valid JSON (no markdown fences):
 {{
   "title": "Short meaningful title",
   "scenario": "{scenario}",
-  "english": "Short paragraph 1...\\n\\nShort paragraph 2...",
-  "japanese": "短い段落1...\\n\\n短い段落2...",
-  "japanese_tagged": "[baserate:0.95][voice:jf_gongitsune]\\n短い段落1...[pause:0.6s]",
+  "english": "Paragraph 1...\\n\\nParagraph 2...",
+  "japanese": "段落1...\\n\\n段落2...",
+  "japanese_tagged": "[baserate:0.95][voice:jf_gongitsune]\\n段落1...[pause:0.6s]",
   "grammar_used": ["pattern1", "pattern2"],
   "vocab_used": ["word1 (meaning)", "word2 (meaning)"]
 }}"""

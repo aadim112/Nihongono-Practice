@@ -6,7 +6,7 @@ import { recordLearningActivity } from "../utils/activityTracker";
 import useJapaneseTTS, { stripTTSTags } from "../hooks/useJapaneseTTS";
 
 const API = (
-  process.env.REACT_APP_API_URL || "https://nihongono-practice-1i0b.onrender.com"
+  process.env.REACT_APP_API_URL || "https://nihongono-practice.onrender.com"
 ).replace(/\/+$/, "");
 
 export default function NihongoNakaNi({ user, selectedLevel, onOpenSelector }) {
